@@ -1,0 +1,1126 @@
+openapi: 3.0.3
+info:
+  title: SelfStorage Hub Platform API
+  description: |
+    Спецификация REST API для маркетплейс-платформы аренды индивидуальных боксов и сезонного хранения вещей.
+    Платформа выступает связующим звеном между Арендодателями (владельцами складских помещений и боксов) и Клиентами (арендаторами).
+  version: 1.0.0
+  contact:
+    name: Команда разработки SelfStorage Hub
+    email: support@selfstorage-hub.local
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Локальный сервер разработки
+  - url: https://api.selfstorage-hub.local/api/v1
+    description: Production сервер платформы
+
+tags:
+  - name: Authentication
+    description: Регистрация и аутентификация пользователей
+  - name: Warehouses
+    description: Управление складскими объектами (филиалами) арендодателей
+  - name: Storage Boxes
+    description: Каталог и управление боксами для хранения
+  - name: Contracts
+    description: Оформление и управление договорами аренды
+  - name: Stored Items
+    description: Цифровая опись имущества внутри арендованного бокса
+  - name: Payments
+    description: Проведение платежей за аренду и финансовый учет
+
+paths:
+  # ============================================================================
+  # AUTHENTICATION
+  # ============================================================================
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Регистрация нового пользователя (клиента или арендодателя)
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Пользователь успешно зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Ошибка валидации входных данных
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Пользователь с таким email уже зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Вход в систему и получение JWT токена
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Успешная аутентификация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Некорректный формат запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Неверный email или пароль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ============================================================================
+  # WAREHOUSES
+  # ============================================================================
+  /warehouses:
+    get:
+      tags:
+        - Warehouses
+      summary: Получение каталога складов
+      operationId: getWarehouses
+      parameters:
+        - name: city
+          in: query
+          description: Фильтрация по городу
+          required: false
+          schema:
+            type: string
+            example: "Симферополь"
+        - name: is_active
+          in: query
+          description: Только действующие склады
+          required: false
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Список складских объектов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WarehouseResponse'
+    post:
+      tags:
+        - Warehouses
+      summary: Добавление нового склада (только для Арендодателей)
+      operationId: createWarehouse
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWarehouseRequest'
+      responses:
+        '201':
+          description: Склад успешно зарегистрирован на платформе
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarehouseResponse'
+        '400':
+          description: Ошибка валидации данных склада
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Требуется авторизация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Доступно только пользователям с ролью landlord
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /warehouses/{id}:
+    get:
+      tags:
+        - Warehouses
+      summary: Получение подробной информации о складе
+      operationId: getWarehouseById
+      parameters:
+        - $ref: '#/components/parameters/PathUUID'
+      responses:
+        '200':
+          description: Данные склада
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarehouseResponse'
+        '404':
+          description: Склад не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ============================================================================
+  # STORAGE BOXES
+  # ============================================================================
+  /boxes:
+    get:
+      tags:
+        - Storage Boxes
+      summary: Каталог боксов с фильтрацией (для клиентов)
+      operationId: getBoxes
+      parameters:
+        - name: warehouse_id
+          in: query
+          description: Идентификатор филиала склада
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: min_volume
+          in: query
+          description: Минимальный объём бокса в м³
+          required: false
+          schema:
+            type: number
+            format: float
+            example: 3.5
+        - name: max_price
+          in: query
+          description: Максимальная цена аренды за месяц (руб.)
+          required: false
+          schema:
+            type: number
+            example: 5000.00
+        - name: status
+          in: query
+          description: Фильтр по статусу (по умолчанию available)
+          required: false
+          schema:
+            type: string
+            enum: [available, reserved, occupied, maintenance]
+            default: available
+      responses:
+        '200':
+          description: Список доступных боксов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StorageBoxResponse'
+    post:
+      tags:
+        - Storage Boxes
+      summary: Добавление бокса в номерной фонд склада (только для Арендодателей)
+      operationId: createBox
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBoxRequest'
+      responses:
+        '201':
+          description: Бокс успешно добавлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageBoxResponse'
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет прав (требуется роль landlord и владение складом)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /boxes/{id}:
+    get:
+      tags:
+        - Storage Boxes
+      summary: Получение данных конкретного бокса
+      operationId: getBoxById
+      parameters:
+        - $ref: '#/components/parameters/PathUUID'
+      responses:
+        '200':
+          description: Информация о боксе
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageBoxResponse'
+        '404':
+          description: Бокс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /boxes/{id}/status:
+    patch:
+      tags:
+        - Storage Boxes
+      summary: Обновление статуса бокса (для Арендодателя)
+      operationId: updateBoxStatus
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathUUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBoxStatusRequest'
+      responses:
+        '200':
+          description: Статус бокса успешно обновлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageBoxResponse'
+        '400':
+          description: Недопустимый переход статуса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Пользователь не является владельцем данного бокса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Бокс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ============================================================================
+  # CONTRACTS
+  # ============================================================================
+  /contracts:
+    get:
+      tags:
+        - Contracts
+      summary: Список договоров текущего пользователя
+      operationId: getContracts
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          description: Фильтрация по статусу договора
+          required: false
+          schema:
+            type: string
+            enum: [active, overdue, terminated]
+      responses:
+        '200':
+          description: Список договоров аренды
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ContractResponse'
+        '401':
+          description: Требуется авторизация
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags:
+        - Contracts
+      summary: Оформление договора аренды бокса (для Клиентов)
+      operationId: createContract
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateContractRequest'
+      responses:
+        '201':
+          description: Договор успешно оформлен, бокс забронирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractResponse'
+        '400':
+          description: Ошибка валидации дат или параметров договора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Пользователь не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Выбранный бокс уже занят или забронирован другим клиентом
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /contracts/{id}:
+    get:
+      tags:
+        - Contracts
+      summary: Получение детальной информации о договоре
+      operationId: getContractById
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathUUID'
+      responses:
+        '200':
+          description: Детали договора аренды
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractResponse'
+        '403':
+          description: Пользователь не является стороной данного договора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Договор не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+        - Contracts
+      summary: Досрочное расторжение договора / отмена брони
+      operationId: terminateContract
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathUUID'
+      responses:
+        '204':
+          description: Договор успешно расторгнут, бокс освобожден
+        '403':
+          description: Нет прав на расторжение договора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Договор не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ============================================================================
+  # STORED ITEMS (ОПИСЬ ИМУЩЕСТВА В БОКСЕ)
+  # ============================================================================
+  /contracts/{contractId}/items:
+    get:
+      tags:
+        - Stored Items
+      summary: Просмотр описи вещей по договору аренды
+      operationId: getStoredItems
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: contractId
+          in: path
+          required: true
+          description: Идентификатор договора
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Список вещей в боксе
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StoredItemResponse'
+        '403':
+          description: Нет доступа к договору
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Договор не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags:
+        - Stored Items
+      summary: Добавление вещи в опись бокса (клиентом)
+      operationId: addStoredItem
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: contractId
+          in: path
+          required: true
+          description: Идентификатор договора
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStoredItemRequest'
+      responses:
+        '201':
+          description: Вещь успешно добавлена в цифровую опись
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredItemResponse'
+        '400':
+          description: Некорректные параметры вещи
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет доступа к редактированию данного договора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /contracts/{contractId}/items/{itemId}:
+    delete:
+      tags:
+        - Stored Items
+      summary: Удаление предмета из описи (вывоз вещи из бокса)
+      operationId: deleteStoredItem
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: contractId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Вещь удалена из описи
+        '403':
+          description: Нет прав на изменение описи
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Предмет или договор не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ============================================================================
+  # PAYMENTS
+  # ============================================================================
+  /contracts/{contractId}/payments:
+    get:
+      tags:
+        - Payments
+      summary: История платежей по договору
+      operationId: getContractPayments
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: contractId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Список проведенных платежей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PaymentResponse'
+        '403':
+          description: Нет доступа к платежной информации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags:
+        - Payments
+      summary: Проведение онлайн-оплаты аренды клиентом
+      operationId: processPayment
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: contractId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: Платеж успешно принят и обработан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          description: Ошибка данных транзакции
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '402':
+          description: Ошибка проведения платежа банком
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+# ==============================================================================
+# COMPONENTS / SCHEMAS
+# ==============================================================================
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Передайте JWT access токен в заголовке Authorization в виде `Bearer <token>`
+
+  parameters:
+    PathUUID:
+      name: id
+      in: path
+      required: true
+      description: Уникальный идентификатор ресурса в формате UUID
+      schema:
+        type: string
+        format: uuid
+        example: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+
+  schemas:
+    # --------------------------------------------------------------------------
+    # Common Error Schema
+    # --------------------------------------------------------------------------
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: "RESOURCE_NOT_FOUND"
+          description: Машиночитаемый код ошибки
+        message:
+          type: string
+          example: "Запрашиваемый ресурс не найден в системе"
+          description: Понятное описание ошибки
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-10-01T12:00:00Z"
+          description: Время возникновения ошибки
+        details:
+          type: array
+          description: Дополнительные детали валидации (при наличии)
+          items:
+            type: string
+            example: "Поле 'email' должно содержать корректный адрес"
+
+    # --------------------------------------------------------------------------
+    # Authentication Schemas
+    # --------------------------------------------------------------------------
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - full_name
+        - phone
+        - role
+      properties:
+        email:
+          type: string
+          format: email
+          example: "ivanov@example.com"
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: "Str0ngP@ssw0rd!"
+        full_name:
+          type: string
+          example: "Иванов Иван Иванович"
+        phone:
+          type: string
+          example: "+79781234567"
+        role:
+          type: string
+          enum: [client, landlord]
+          example: "client"
+          description: Роль при регистрации (клиент или арендодатель)
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: "ivanov@example.com"
+        password:
+          type: string
+          format: password
+          example: "Str0ngP@ssw0rd!"
+
+    AuthResponse:
+      type: object
+      required:
+        - access_token
+        - token_type
+        - user
+      properties:
+        access_token:
+          type: string
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        token_type:
+          type: string
+          example: "bearer"
+        expires_in:
+          type: integer
+          example: 3600
+        user:
+          $ref: '#/components/schemas/UserResponse'
+
+    UserResponse:
+      type: object
+      required:
+        - id
+        - email
+        - full_name
+        - phone
+        - role
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+        email:
+          type: string
+          format: email
+          example: "ivanov@example.com"
+        full_name:
+          type: string
+          example: "Иванов Иван Иванович"
+        phone:
+          type: string
+          example: "+79781234567"
+        role:
+          type: string
+          enum: [client, landlord, admin]
+          example: "client"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-09-17T12:00:00Z"
+
+    # --------------------------------------------------------------------------
+    # Warehouse Schemas
+    # --------------------------------------------------------------------------
+    CreateWarehouseRequest:
+      type: object
+      required:
+        - name
+        - address
+        - working_hours
+      properties:
+        name:
+          type: string
+          example: "Складской комплекс «Северный»"
+        address:
+          type: string
+          example: "г. Симферополь, ул. Киевская, д. 120"
+        working_hours:
+          type: string
+          example: "08:00 - 22:00"
+
+    WarehouseResponse:
+      type: object
+      required:
+        - id
+        - owner_id
+        - name
+        - address
+        - working_hours
+        - is_active
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "e4eaaaf2-d142-11e1-b3e4-080027620cdd"
+        owner_id:
+          type: string
+          format: uuid
+          description: Идентификатор владельца (Арендодателя)
+          example: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+        name:
+          type: string
+          example: "Складской комплекс «Северный»"
+        address:
+          type: string
+          example: "г. Симферополь, ул. Киевская, д. 120"
+        working_hours:
+          type: string
+          example: "08:00 - 22:00"
+        is_active:
+          type: boolean
+          example: true
+
+    # --------------------------------------------------------------------------
+    # Storage Box Schemas
+    # --------------------------------------------------------------------------
+    CreateBoxRequest:
+      type: object
+      required:
+        - warehouse_id
+        - box_number
+        - volume_cbm
+        - monthly_rate
+      properties:
+        warehouse_id:
+          type: string
+          format: uuid
+          example: "e4eaaaf2-d142-11e1-b3e4-080027620cdd"
+        box_number:
+          type: string
+          example: "A-101"
+        volume_cbm:
+          type: number
+          format: float
+          minimum: 0.5
+          example: 4.5
+        floor:
+          type: integer
+          default: 1
+          example: 1
+        monthly_rate:
+          type: number
+          minimum: 0.0
+          example: 3500.00
+
+    UpdateBoxStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [available, reserved, occupied, maintenance]
+          example: "maintenance"
+
+    StorageBoxResponse:
+      type: object
+      required:
+        - id
+        - warehouse_id
+        - box_number
+        - volume_cbm
+        - floor
+        - monthly_rate
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "c73bcdcc-2669-4bf6-81d3-e4ae73fb11ec"
+        warehouse_id:
+          type: string
+          format: uuid
+          example: "e4eaaaf2-d142-11e1-b3e4-080027620cdd"
+        box_number:
+          type: string
+          example: "A-101"
+        volume_cbm:
+          type: number
+          format: float
+          example: 4.5
+        floor:
+          type: integer
+          example: 1
+        monthly_rate:
+          type: number
+          example: 3500.00
+        status:
+          type: string
+          enum: [available, reserved, occupied, maintenance]
+          example: "available"
+
+    # --------------------------------------------------------------------------
+    # Contract Schemas
+    # --------------------------------------------------------------------------
+    CreateContractRequest:
+      type: object
+      required:
+        - box_id
+        - start_date
+        - end_date
+      properties:
+        box_id:
+          type: string
+          format: uuid
+          example: "c73bcdcc-2669-4bf6-81d3-e4ae73fb11ec"
+        start_date:
+          type: string
+          format: date
+          example: "2026-10-01"
+        end_date:
+          type: string
+          format: date
+          example: "2027-04-01"
+
+    ContractResponse:
+      type: object
+      required:
+        - id
+        - contract_number
+        - tenant_id
+        - box_id
+        - start_date
+        - end_date
+        - monthly_price
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "7e57c64a-2831-4d1a-8fc4-93dc8b5df8e1"
+        contract_number:
+          type: string
+          example: "CTR-2026-1082"
+        tenant_id:
+          type: string
+          format: uuid
+          example: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+        box_id:
+          type: string
+          format: uuid
+          example: "c73bcdcc-2669-4bf6-81d3-e4ae73fb11ec"
+        start_date:
+          type: string
+          format: date
+          example: "2026-10-01"
+        end_date:
+          type: string
+          format: date
+          example: "2027-04-01"
+        monthly_price:
+          type: number
+          example: 3500.00
+        status:
+          type: string
+          enum: [active, overdue, terminated]
+          example: "active"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-09-17T14:30:00Z"
+
+    # --------------------------------------------------------------------------
+    # Stored Item Schemas
+    # --------------------------------------------------------------------------
+    CreateStoredItemRequest:
+      type: object
+      required:
+        - item_name
+        - category
+      properties:
+        item_name:
+          type: string
+          example: "Комплект зимних шин R17 Michelin"
+        category:
+          type: string
+          enum: [tires, sports_gear, furniture, clothing, other]
+          example: "tires"
+        declared_value:
+          type: number
+          example: 40000.00
+        photo_url:
+          type: string
+          format: uri
+          example: "https://s3.selfstorage-hub.local/photos/tires-1.jpg"
+
+    StoredItemResponse:
+      type: object
+      required:
+        - id
+        - contract_id
+        - item_name
+        - category
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+        contract_id:
+          type: string
+          format: uuid
+          example: "7e57c64a-2831-4d1a-8fc4-93dc8b5df8e1"
+        item_name:
+          type: string
+          example: "Комплект зимних шин R17 Michelin"
+        category:
+          type: string
+          example: "tires"
+        declared_value:
+          type: number
+          example: 40000.00
+        photo_url:
+          type: string
+          format: uri
+          example: "https://s3.selfstorage-hub.local/photos/tires-1.jpg"
+
+    # --------------------------------------------------------------------------
+    # Payment Schemas
+    # --------------------------------------------------------------------------
+    CreatePaymentRequest:
+      type: object
+      required:
+        - amount
+        - payment_method
+      properties:
+        amount:
+          type: number
+          minimum: 1.0
+          example: 3500.00
+        payment_method:
+          type: string
+          enum: [card, sbp]
+          example: "card"
+
+    PaymentResponse:
+      type: object
+      required:
+        - id
+        - contract_id
+        - amount
+        - platform_fee
+        - payment_method
+        - status
+        - paid_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "4a2b1c3d-9e8f-7a6b-5c4d-3e2f1a0b9c8d"
+        contract_id:
+          type: string
+          format: uuid
+          example: "7e57c64a-2831-4d1a-8fc4-93dc8b5df8e1"
+        amount:
+          type: number
+          example: 3500.00
+        platform_fee:
+          type: number
+          example: 350.00
+          description: Комиссия платформы (10%)
+        payment_method:
+          type: string
+          example: "card"
+        status:
+          type: string
+          enum: [pending, succeeded, failed]
+          example: "succeeded"
+        paid_at:
+          type: string
+          format: date-time
+          example: "2026-09-17T14:35:10Z"

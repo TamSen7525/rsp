@@ -1,0 +1,40 @@
+# Система контроля версий
+.git
+.gitignore
+
+# Переменные окружения и секреты (не должны попадать в образ!)
+.env
+.env.*
+!.env.example
+
+# Виртуальные окружения и зависимости
+.venv/
+venv/
+env/
+node_modules/
+
+# Кэш Python и временные файлы
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Артефакты сборки и дистрибуции
+dist/
+build/
+bin/
+*.egg-info/
+
+# Настройки IDE и редакторов
+.idea/
+.vscode/
+.DS_Store
+
+# Документация и спецификации (не требуются для выполнения в runtime)
+README.md
+ARCHITECTURE.md
+openapi.yaml
+docs/
