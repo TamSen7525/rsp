@@ -1,0 +1,67 @@
+erDiagram
+    users ||--o{ warehouses : "владеет (арендодатель)"
+    users ||--o{ rent_contracts : "заключает (арендатор)"
+    warehouses ||--|{ storage_boxes : "содержит"
+    storage_boxes ||--o{ rent_contracts : "сдается в аренду"
+    rent_contracts ||--o{ stored_items : "включает вещи"
+    rent_contracts ||--o{ payments : "оплачивается"
+
+    users {
+        uuid id PK
+        varchar email UK
+        varchar password_hash
+        varchar full_name
+        varchar phone
+        varchar role
+        timestamp created_at
+    }
+
+    warehouses {
+        uuid id PK
+        uuid owner_id FK
+        varchar name
+        varchar address
+        varchar working_hours
+        boolean is_active
+    }
+
+    storage_boxes {
+        uuid id PK
+        uuid warehouse_id FK
+        varchar box_number
+        decimal volume_cbm
+        int floor
+        decimal monthly_rate
+        varchar status
+    }
+
+    rent_contracts {
+        uuid id PK
+        varchar contract_number UK
+        uuid tenant_id FK
+        uuid box_id FK
+        date start_date
+        date end_date
+        decimal monthly_price
+        varchar status
+        timestamp created_at
+    }
+
+    stored_items {
+        uuid id PK
+        uuid contract_id FK
+        varchar item_name
+        varchar category
+        decimal declared_value
+        varchar photo_url
+    }
+
+    payments {
+        uuid id PK
+        uuid contract_id FK
+        decimal amount
+        decimal platform_fee
+        varchar payment_method
+        varchar status
+        timestamp paid_at
+    }

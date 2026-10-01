@@ -1,0 +1,33 @@
+@startuml C4_Level2_Containers
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Container Diagram for SelfStorage Hub (Marketplace Platform)
+
+Person(client, "Клиент (Арендатор)", "Ищет боксы, арендует, ведет опись, оплачивает")
+Person(landlord, "Арендодатель", "Сдает свои склады/боксы, принимает вещи, получает доход")
+Person(admin, "Администратор платформы", "Модерирует платформу, настраивает комиссию, следит за порядком")
+
+System_Boundary(c1, "SelfStorage Hub Platform") {
+    Container(spa, "Web Client (SPA)", "React / TypeScript", "Единый веб-интерфейс для клиентов, арендодателей и администраторов")
+    Container(backend, "Backend Service", "Python (FastAPI)", "REST API, бизнес-логика маркетплейса, авторизация JWT (RBAC), биллинг и комиссии")
+    ContainerDb(db, "Database", "PostgreSQL", "Хранение данных в 3NF (UUID): пользователи, склады арендодателей, боксы, договоры, опись, платежи")
+    ContainerDb(redis, "Cache & Locks", "Redis", "Кэширование каталога свободных боксов, распределенные блокировки от овербукинга")
+    Container(worker, "Background Worker", "Celery", "Фоновый биллинг, проверка сроков аренды, рассылка уведомлений")
+}
+
+System_Ext(payment, "Платежный шлюз (ЮKassa / Банк)", "Прием оплат от клиентов, сплитование комиссии платформы и выплат арендодателям")
+
+Rel(client, spa, "Использует UI", "HTTPS")
+Rel(landlord, spa, "Использует UI", "HTTPS")
+Rel(admin, spa, "Использует UI", "HTTPS")
+
+Rel(spa, backend, "API-запросы", "JSON / HTTPS")
+Rel(backend, db, "Чтение / Запись", "SQL / TCP")
+Rel(backend, redis, "Кэш и блокировки брони", "TCP")
+Rel(backend, worker, "Фоновые задачи", "Queue")
+Rel(worker, db, "Обновление статусов договоров", "SQL / TCP")
+Rel(backend, payment, "Создание платежей, сплитование и Webhooks", "HTTPS")
+
+@enduml

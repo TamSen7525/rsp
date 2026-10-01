@@ -1,0 +1,27 @@
+@startuml C4_Level1_System_Context
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+LAYOUT_WITH_LEGEND()
+
+title System Context Diagram for SelfStorage Hub
+
+Person(client, "Клиент (Арендатор)", "Физическое лицо или малый бизнес, арендующий бокс для сезонного хранения вещей")
+Person(manager, "Менеджер склада", "Сотрудник филиала, осуществляющий приемку/выдачу имущества и контроль порядка")
+Person(admin, "Администратор", "Управляющий платформой: аналитика, конфигурация тарифов и филиалов")
+
+System(selfstorage, "SelfStorage Hub", "Централизованная система: поиск ячеек, оформление договоров, учет описи вещей, биллинг и контроль доступа")
+
+System_Ext(payment_gw, "Платежный шлюз (ЮKassa)", "Обработка платежей, списание подписок, отправка Webhooks")
+System_Ext(notification_gw, "SMS/Email Service", "Шлюз транзакционных уведомлений и напоминаний об оплате")
+System_Ext(s3_storage, "S3 Object Storage", "Облачное хранилище фотографий описи имущества")
+
+Rel(client, selfstorage, "Выбирает боксы, оформляет договоры, оплачивает аренду, вносит опись", "HTTPS / Browser")
+Rel(manager, selfstorage, "Принимает вещи, сверяет опись, фиксирует проходы", "HTTPS / Browser")
+Rel(admin, selfstorage, "Настраивает склады, тарифы, просматривает отчеты", "HTTPS / Browser")
+
+Rel(selfstorage, payment_gw, "Инициализирует платежи", "HTTPS / REST")
+Rel(payment_gw, selfstorage, "Отправляет статус оплаты", "HTTPS / Webhook")
+Rel(selfstorage, notification_gw, "Отправляет напоминания и коды", "HTTPS / REST")
+Rel(selfstorage, s3_storage, "Загружает и запрашивает фото описи", "HTTPS / S3 API")
+
+@enduml
