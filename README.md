@@ -28,16 +28,21 @@
 ├── internal/                             # Внутренний код приложения
 │   ├── config/config.py                  # Модель конфигурации Settings (.env)
 │   ├── controller/health.py              # HTTP роутеры и DTO-схемы ответа (API Layer)
+│   ├── database/postgres.py              # Пул соединений asyncpg и retry logic
 │   ├── service/health.py                 # Бизнес-логика Use Cases (Service Layer)
 │   └── repository/base.py                # Слой доступа к данным (Repository Layer)
+├── migrations/                           # SQL-миграции схемы БД (golang-migrate)
+│   ├── 000001_init_schema.up.sql         # Создание таблиц 3NF, PK, FK, CHECK, индексы
+│   └── 000001_init_schema.down.sql       # Безопасный откат схемы
 ├── docs/                                 # Документация и схемы (C4, ERD, Swagger UI)
+├── docker-compose.yml                    # Оркестрация сервисов: db, migrate, app
+├── Dockerfile                            # Оптимизированный multi-stage манифест сборки
+├── .dockerignore                         # Исключения для контекста сборки Docker
 ├── .env.example                          # Шаблон переменных окружения
 ├── .gitignore                            # Исключения для Git (скрывает .env)
-├── .dockerignore                         # Исключения для контекста сборки Docker
-├── Dockerfile                            # Оптимизированный multi-stage манифест сборки
 ├── requirements.txt                      # Зависимости Python
 ├── openapi.yaml                          # Машиночитаемая спецификация REST API (ЛР2)
-├── ARCHITECTURE.md                       # Архитектурный отчет (ЛР1, ЛР2, ЛР3, ЛР4)
+├── ARCHITECTURE.md                       # Архитектурный отчет (ЛР1, ЛР2, ЛР3, ЛР4, ЛР5)
 └── README.md                             # Описание и инструкции по запуску
 ```
 
@@ -83,18 +88,25 @@ curl -i http://localhost:8000/api/v1/health
 
 ### 6. Запуск в изолированном Docker-контейнере (ЛР4)
 ```bash
-# Сборка образа (Multi-stage build)
 docker build -t my-backend-app:latest .
-
-# Запуск контейнера с пробросом портов
 docker run --name backend-container -d -p 8080:8080 -e HTTP_PORT=8080 my-backend-app:latest
-
-# Проверка эндпоинта /health внутри контейнера
 curl -i http://localhost:8080/api/v1/health
-
-# Просмотр логов / остановка
-docker logs backend-container
 docker stop backend-container && docker rm backend-container
+```
+
+### 7. Запуск полного окружения через Docker Compose (ЛР5)
+```bash
+# Запуск СУБД PostgreSQL, автоматическое применение миграций и запуск приложения
+docker compose up --build -d
+
+# Проверка статуса сервисов
+docker compose ps -a
+
+# Проверка работоспособности эндпоинта /health (200 OK при работающей СУБД)
+curl -i http://localhost:8080/health
+
+# Остановка контейнеров (данные в томе pgdata сохраняются)
+docker compose down
 ```
 
 ---
@@ -105,4 +117,6 @@ docker stop backend-container && docker rm backend-container
   * **ЛР2:** Сводная таблица REST-эндпоинтов, ответы на 5 контрольных вопросов.
   * **ЛР3:** Описание слоев Clean Architecture, диаграмма потоков данных, ответы на 5 контрольных вопросов.
   * **ЛР4:** Контейнеризация приложения в Docker (Multi-stage build, .dockerignore), ответы на 5 контрольных вопросов.
+  * **ЛР5:** Интеграция с PostgreSQL, миграции схемы (golang-migrate), пул соединений и оркестрация в Docker Compose, ответы на 8 контрольных вопросов.
 * 📄 **[openapi.yaml](./openapi.yaml)** — спецификация REST API по стандарту OpenAPI 3.0.3.
+
