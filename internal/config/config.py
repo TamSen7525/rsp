@@ -1,5 +1,6 @@
 import os
 from functools import lru_cache
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,6 +15,7 @@ class Settings(BaseSettings):
     APP_DEBUG: bool = True
     APP_HOST: str = "0.0.0.0"
     APP_PORT: int = 8000
+    HTTP_PORT: int | None = None
     APP_VERSION: str = "1.0.0"
 
     # Параметры подключения к СУБД PostgreSQL
@@ -37,6 +39,12 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore"
     )
+
+    @model_validator(mode="after")
+    def sync_http_port(self) -> "Settings":
+        if self.HTTP_PORT is not None:
+            self.APP_PORT = self.HTTP_PORT
+        return self
 
     @property
     def database_url(self) -> str:
