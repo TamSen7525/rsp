@@ -22,10 +22,15 @@ from internal.config import get_settings
 from internal.service import HealthService
 from internal.controller import health_router
 from internal.database import db_pool
+from internal.repository import (
+    PostgresUserRepository,
+    PostgresWarehouseRepository,
+    PostgresStorageBoxRepository,
+)
 
 
 class AppState:
-    """Глобальное состояние приложения и внедрение зависимостей."""
+    """Глобальное состояние приложения и внедрение зависимостей (Dependency Injection)."""
     def __init__(self) -> None:
         self.start_time = time.time()
         self.settings = get_settings()
@@ -33,6 +38,16 @@ class AppState:
             settings=self.settings,
             start_time=self.start_time
         )
+        self.user_repo: PostgresUserRepository | None = None
+        self.warehouse_repo: PostgresWarehouseRepository | None = None
+        self.storage_box_repo: PostgresStorageBoxRepository | None = None
+
+    def init_repositories(self, pool) -> None:
+        """Инициализация репозиториев с активным пулом соединений (ЛР №6)."""
+        self.user_repo = PostgresUserRepository(pool)
+        self.warehouse_repo = PostgresWarehouseRepository(pool)
+        self.storage_box_repo = PostgresStorageBoxRepository(pool)
+        print("[REPOSITORY] Репозитории (User, Warehouse, StorageBox) успешно инициализированы")
 
 
 app_state = AppState()
@@ -46,6 +61,10 @@ async def lifespan(app: FastAPI):
 
     # Инициализация пула соединений с СУБД PostgreSQL (с повторными попытками подключения)
     await db_pool.connect(settings)
+
+    # Инициализация слоя доступа к данным (Repository)
+    if db_pool.pool:
+        app_state.init_repositories(db_pool.pool)
 
     print(f"[{settings.APP_NAME}] Сервер запущен в режиме: {settings.APP_ENV}")
     print(f"[{settings.APP_NAME}] Адрес: http://{settings.APP_HOST}:{settings.APP_PORT}")

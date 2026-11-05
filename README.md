@@ -29,11 +29,22 @@
 │   ├── config/config.py                  # Модель конфигурации Settings (.env)
 │   ├── controller/health.py              # HTTP роутеры и DTO-схемы ответа (API Layer)
 │   ├── database/postgres.py              # Пул соединений asyncpg и retry logic
-│   ├── service/health.py                 # Бизнес-логика Use Cases (Service Layer)
-│   └── repository/base.py                # Слой доступа к данным (Repository Layer)
+│   ├── domain/                           # Доменный слой (ЛР6)
+│   │   ├── errors.py                     # Доменные ошибки (ErrNotFound, ErrAlreadyExists, ...)
+│   │   └── models.py                     # Доменные модели (User, Warehouse, StorageBox)
+│   ├── repository/                       # Слой доступа к данным (DAL / Repository, ЛР6)
+│   │   ├── interfaces.py                 # Абстрактные интерфейсы репозиториев
+│   │   └── postgres/                     # Реализации для PostgreSQL (asyncpg)
+│   │       ├── db.py                     # DBTX интерфейс, map_error и транзакции with_tx
+│   │       ├── user_repo.py              # Репозиторий пользователей
+│   │       ├── warehouse_repo.py         # Репозиторий складов
+│   │       └── storage_box_repo.py       # Репозиторий складских ячеек
+│   └── service/health.py                 # Бизнес-логика Use Cases (Service Layer)
 ├── migrations/                           # SQL-миграции схемы БД (golang-migrate)
 │   ├── 000001_init_schema.up.sql         # Создание таблиц 3NF, PK, FK, CHECK, индексы
 │   └── 000001_init_schema.down.sql       # Безопасный откат схемы
+├── tests/                                # Интеграционные тесты слоя репозиториев (ЛР6)
+│   └── test_repositories.py              # 8 сценариев тестирования репозиториев
 ├── docs/                                 # Документация и схемы (C4, ERD, Swagger UI)
 ├── docker-compose.yml                    # Оркестрация сервисов: db, migrate, app
 ├── Dockerfile                            # Оптимизированный multi-stage манифест сборки
@@ -42,7 +53,7 @@
 ├── .gitignore                            # Исключения для Git (скрывает .env)
 ├── requirements.txt                      # Зависимости Python
 ├── openapi.yaml                          # Машиночитаемая спецификация REST API (ЛР2)
-├── ARCHITECTURE.md                       # Архитектурный отчет (ЛР1, ЛР2, ЛР3, ЛР4, ЛР5)
+├── ARCHITECTURE.md                       # Архитектурный отчет (ЛР1, ЛР2, ЛР3, ЛР4, ЛР5, ЛР6)
 └── README.md                             # Описание и инструкции по запуску
 ```
 
@@ -109,6 +120,12 @@ curl -i http://localhost:8080/health
 docker compose down
 ```
 
+### 8. Запуск интеграционных тестов слоя репозиториев (ЛР6)
+```bash
+# Тесты выполняются против запущенного инстанса PostgreSQL (порт 5432)
+pytest tests/test_repositories.py -v
+```
+
 ---
 
 ## Документация лабораторных работ
@@ -118,5 +135,7 @@ docker compose down
   * **ЛР3:** Описание слоев Clean Architecture, диаграмма потоков данных, ответы на 5 контрольных вопросов.
   * **ЛР4:** Контейнеризация приложения в Docker (Multi-stage build, .dockerignore), ответы на 5 контрольных вопросов.
   * **ЛР5:** Интеграция с PostgreSQL, миграции схемы (golang-migrate), пул соединений и оркестрация в Docker Compose, ответы на 8 контрольных вопросов.
+  * **ЛР6:** Реализация слоя доступа к данным (паттерн Repository, asyncpg, 8 сценариев интеграционных тестов), ответы на 7 контрольных вопросов.
 * 📄 **[openapi.yaml](./openapi.yaml)** — спецификация REST API по стандарту OpenAPI 3.0.3.
+
 

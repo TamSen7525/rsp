@@ -34,15 +34,3 @@ class ErrInvalidInput(DomainError):
     """Неверный формат входных данных или нарушение CHECK-ограничения (HTTP 400)."""
     def __init__(self, detail: str = "") -> None:
         super().__init__("invalid input", detail)
-
-
-class ErrUnauthorized(DomainError):
-    """Ошибка аутентификации: неверные учетные данные или невалидный токен (HTTP 401)."""
-    def __init__(self, detail: str = "unauthorized") -> None:
-        super().__init__("unauthorized", detail)
-
-
-class ErrForbidden(DomainError):
-    """Ошибка авторизации: недостаточно прав или попытка доступа к чужому ресурсу (HTTP 403)."""
-    def __init__(self, detail: str = "forbidden") -> None:
-        super().__init__("forbidden", detail)
