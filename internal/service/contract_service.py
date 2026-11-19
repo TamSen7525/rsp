@@ -11,7 +11,6 @@ from internal.domain import (
     ErrInvalidInput,
     ErrNotFound,
     ErrConflict,
-    ErrForbidden,
 )
 from internal.repository import (
     RentContractRepository,
@@ -41,19 +40,14 @@ class ContractService:
         box_id: str,
         start_date: date,
         end_date: date,
-        actor_id: Optional[str] = None,
-        actor_role: Optional[str] = None,
     ) -> RentContract:
         """
         Оформление договора аренды ячейки.
-        Проверяет 3 ключевых бизнес-правила (Т3) и владение ресурсом (А7):
+        Проверяет 3 ключевых бизнес-правила (Т3):
         1. Инварианты времени: end_date >= start_date и аренда не может начинаться в прошлом.
-        2. Право создания: обычный пользователь может оформить договор только на себя.
-        3. Существование связанных сущностей: пользователь и бокс обязаны существовать.
-        4. Доступность ресурса: бокс должен быть в статусе 'available'.
+        2. Существование связанных сущностей: пользователь и бокс обязаны существовать.
+        3. Доступность ресурса: бокс должен быть в статусе 'available'.
         """
-        if actor_role is not None and actor_role != "admin" and actor_id != tenant_id:
-            raise ErrForbidden("access denied: cannot create contract for another user")
         # --- Бизнес-правило 1: Валидация временного интервала относительно текущей даты ---
         if end_date < start_date:
             raise ErrInvalidInput("Дата окончания аренды не может быть раньше даты начала")
@@ -97,48 +91,22 @@ class ContractService:
 
         return created_contract
 
-    async def get(
-        self,
-        contract_id: str,
-        actor_id: Optional[str] = None,
-        actor_role: Optional[str] = None,
-    ) -> RentContract:
-        """Получение данных договора по ID с проверкой владения ресурсом (А7)."""
-        contract = await self._contract_repo.get_by_id(contract_id)
-        if actor_role is not None and actor_role != "admin" and contract.tenant_id != actor_id:
-            raise ErrForbidden("access denied to another user's contract")
-        return contract
+    async def get(self, contract_id: str) -> RentContract:
+        """Получение данных договора по ID."""
+        return await self._contract_repo.get_by_id(contract_id)
 
-    async def list(
-        self,
-        limit: int = 20,
-        offset: int = 0,
-        actor_id: Optional[str] = None,
-        actor_role: Optional[str] = None,
-    ) -> List[RentContract]:
-        """Постраничная выборка договоров (для user — только собственные записи, для admin — все)."""
+    async def list(self, limit: int = 20, offset: int = 0) -> List[RentContract]:
+        """Постраничная выборка договоров."""
         safe_limit = max(1, min(limit, 100))
         safe_offset = max(0, offset)
-        contracts = await self._contract_repo.list(limit=safe_limit, offset=safe_offset)
-        if actor_role is not None and actor_role != "admin":
-            return [c for c in contracts if c.tenant_id == actor_id]
-        return contracts
+        return await self._contract_repo.list(limit=safe_limit, offset=safe_offset)
 
-    async def cancel(
-        self,
-        contract_id: str,
-        actor_id: Optional[str] = None,
-        actor_role: Optional[str] = None,
-    ) -> RentContract:
+    async def cancel(self, contract_id: str) -> RentContract:
         """
         Операция изменения состояния: досрочная отмена / расторжение договора (Т2).
-        Проверяет владение ресурсом (А7) и допустимость перехода статусов (Т3).
+        Проверяет бизнес-правило допустимости перехода статусов (Т3).
         """
         contract = await self._contract_repo.get_by_id(contract_id)
-
-        # --- Проверка владения ресурсом (Ownership, А7) ---
-        if actor_role is not None and actor_role != "admin" and contract.tenant_id != actor_id:
-            raise ErrForbidden("access denied to another user's contract")
 
         # --- Бизнес-правило 4: Проверка статуса при отмене ---
         if contract.status == "cancelled":

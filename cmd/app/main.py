@@ -1,8 +1,8 @@
 """
 Главная точка входа в серверное приложение (cmd/app/main.py).
 Инициализирует веб-сервер FastAPI, связывает слои архитектуры
-(Dependency Injection), настраивает пул соединений к СУБД PostgreSQL
-и запускает ASGI сервер Uvicorn.
+(Dependency Injection: Repository -> Service -> Controller),
+настраивает единый обработчик ошибок и запускает ASGI сервер Uvicorn.
 """
 import sys
 import time
@@ -19,18 +19,24 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from internal.config import get_settings
-from internal.service import HealthService
-from internal.controller import health_router
+from internal.service import HealthService, BoxService, ContractService
+from internal.controller import (
+    health_router,
+    box_router,
+    contract_router,
+    register_exception_handlers,
+)
 from internal.database import db_pool
 from internal.repository import (
     PostgresUserRepository,
     PostgresWarehouseRepository,
     PostgresStorageBoxRepository,
+    PostgresRentContractRepository,
 )
 
 
 class AppState:
-    """Глобальное состояние приложения и внедрение зависимостей (Dependency Injection)."""
+    """Глобальное состояние приложения и контейнер внедрения зависимостей (DI)."""
     def __init__(self) -> None:
         self.start_time = time.time()
         self.settings = get_settings()
@@ -38,16 +44,35 @@ class AppState:
             settings=self.settings,
             start_time=self.start_time
         )
+        # Репозитории (DAL)
         self.user_repo: PostgresUserRepository | None = None
         self.warehouse_repo: PostgresWarehouseRepository | None = None
         self.storage_box_repo: PostgresStorageBoxRepository | None = None
+        self.contract_repo: PostgresRentContractRepository | None = None
 
-    def init_repositories(self, pool) -> None:
-        """Инициализация репозиториев с активным пулом соединений (ЛР №6)."""
+        # Сервисы бизнес-логики (Service Layer)
+        self.box_service: BoxService | None = None
+        self.contract_service: ContractService | None = None
+
+    def init_dependencies(self, pool) -> None:
+        """Инициализация репозиториев и сервисов бизнес-логики (ЛР №6 и ЛР №7)."""
+        # 1. Слой репозиториев
         self.user_repo = PostgresUserRepository(pool)
         self.warehouse_repo = PostgresWarehouseRepository(pool)
         self.storage_box_repo = PostgresStorageBoxRepository(pool)
-        print("[REPOSITORY] Репозитории (User, Warehouse, StorageBox) успешно инициализированы")
+        self.contract_repo = PostgresRentContractRepository(pool)
+
+        # 2. Слой сервисов (получают репозитории извне через конструкторы)
+        self.box_service = BoxService(
+            box_repo=self.storage_box_repo,
+            warehouse_repo=self.warehouse_repo,
+        )
+        self.contract_service = ContractService(
+            contract_repo=self.contract_repo,
+            box_repo=self.storage_box_repo,
+            user_repo=self.user_repo,
+        )
+        print("[DI] Слой репозиториев и слой сервисов успешно инициализированы")
 
 
 app_state = AppState()
@@ -57,19 +82,19 @@ app_state = AppState()
 async def lifespan(app: FastAPI):
     """Жизненный цикл FastAPI: инициализация пула БД при старте и закрытие при выходе."""
     settings = app_state.settings
-    print("[CONFIG] Environment variables loaded successfully")
+    print("[CONFIG] Переменные окружения успешно загружены")
 
-    # Инициализация пула соединений с СУБД PostgreSQL (с повторными попытками подключения)
+    # Инициализация пула соединений с СУБД PostgreSQL
     await db_pool.connect(settings)
 
-    # Инициализация слоя доступа к данным (Repository)
+    # Инициализация зависимостей
     if db_pool.pool:
-        app_state.init_repositories(db_pool.pool)
+        app_state.init_dependencies(db_pool.pool)
 
     print(f"[{settings.APP_NAME}] Сервер запущен в режиме: {settings.APP_ENV}")
     print(f"[{settings.APP_NAME}] Адрес: http://{settings.APP_HOST}:{settings.APP_PORT}")
     print(f"[{settings.APP_NAME}] Документация Swagger UI: http://{settings.APP_HOST}:{settings.APP_PORT}/docs")
-    print(f"[HTTP] Server starting on port {settings.APP_PORT}...")
+    print(f"[HTTP] Сервер слушает порт {settings.APP_PORT}...")
 
     yield
 
@@ -101,10 +126,15 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    # Регистрация маршрутов API
-    # 1. С префиксом /api/v1 (согласно спецификации OpenAPI ЛР2)
+    # Единый обработчик ошибок доменного слоя (Т6, Таблица 2)
+    register_exception_handlers(app)
+
+    # Регистрация маршрутов API (с префиксом /api/v1 согласно спецификации ЛР2)
+    app.include_router(box_router, prefix="/api/v1")
+    app.include_router(contract_router, prefix="/api/v1")
     app.include_router(health_router, prefix="/api/v1")
-    # 2. Корневой /health для Docker Compose healthcheck и балансировщиков
+
+    # Корневой /health для балансировщиков и проверок Docker Compose
     app.include_router(health_router, prefix="")
 
     return app

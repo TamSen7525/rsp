@@ -5,7 +5,7 @@ from .errors import (
     ErrConflict,
     ErrInvalidInput,
 )
-from .models import User, Warehouse, StorageBox
+from .models import User, Warehouse, StorageBox, RentContract
 
 __all__ = [
     "DomainError",
@@ -16,4 +16,5 @@ __all__ = [
     "User",
     "Warehouse",
     "StorageBox",
+    "RentContract",
 ]

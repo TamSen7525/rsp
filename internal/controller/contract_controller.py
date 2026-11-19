@@ -1,13 +1,11 @@
 """
 HTTP-контроллер управления договорами аренды и бронированиями (internal/controller/contract_controller.py).
-Реализует сценарии второй сущности (Т2) с валидацией пути (UUID) и параметров запроса (B3).
+Реализует сценарии второй сущности (Т2): POST создание (201 + Location), GET чтение (200), POST отмена (200).
 """
 from typing import List
-from uuid import UUID
-from fastapi import APIRouter, Depends, Path, Query, Response, status
-from internal.service import ContractService, JwtClaims
+from fastapi import APIRouter, Depends, Response, status
+from internal.service import ContractService
 from .dto import ContractCreateRequest, ContractResponse
-from .middleware import get_current_user
 
 router = APIRouter(prefix="/contracts", tags=["Contracts"])
 
@@ -31,16 +29,13 @@ async def create_contract(
     req: ContractCreateRequest,
     response: Response,
     service: ContractService = Depends(get_contract_service),
-    current_user: JwtClaims = Depends(get_current_user),
 ) -> ContractResponse:
-    """Оформление договора аренды с проверкой DTO, связей дат и прав (Т2, B1, B2, А7, П5)."""
+    """Оформление договора аренды (Т2, П5)."""
     contract = await service.create(
-        tenant_id=str(req.tenant_id),
-        box_id=str(req.box_id),
+        tenant_id=req.tenant_id,
+        box_id=req.box_id,
         start_date=req.start_date,
         end_date=req.end_date,
-        actor_id=current_user.user_id,
-        actor_role=current_user.role,
     )
     response.status_code = status.HTTP_201_CREATED
     response.headers["Location"] = f"/api/v1/contracts/{contract.id}"
@@ -55,16 +50,11 @@ async def create_contract(
     description="Возвращает параметры договора аренды по первичному ключу UUID.",
 )
 async def get_contract(
-    id: UUID = Path(..., description="UUID идентификатор договора"),
+    id: str,
     service: ContractService = Depends(get_contract_service),
-    current_user: JwtClaims = Depends(get_current_user),
 ) -> ContractResponse:
-    """Чтение договора по ID с проверкой формата UUID и владения (Т2, B3, А7)."""
-    contract = await service.get(
-        str(id),
-        actor_id=current_user.user_id,
-        actor_role=current_user.role,
-    )
+    """Чтение договора по ID (Т2)."""
+    contract = await service.get(id)
     return ContractResponse.from_domain(contract)
 
 
@@ -73,21 +63,15 @@ async def get_contract(
     response_model=List[ContractResponse],
     status_code=status.HTTP_200_OK,
     summary="Постраничный список договоров",
-    description="Возвращает список договоров с валидируемой пагинацией limit и offset.",
+    description="Возвращает список договоров с пагинацией limit и offset.",
 )
 async def list_contracts(
-    limit: int = Query(default=20, ge=1, le=100, description="Лимит записей (1-100)"),
-    offset: int = Query(default=0, ge=0, description="Смещение (>= 0)"),
+    limit: int = 20,
+    offset: int = 0,
     service: ContractService = Depends(get_contract_service),
-    current_user: JwtClaims = Depends(get_current_user),
 ) -> List[ContractResponse]:
-    """Список договоров с пагинацией и фильтрацией по владельцу (Т2, B3, А7)."""
-    contracts = await service.list(
-        limit=limit,
-        offset=offset,
-        actor_id=current_user.user_id,
-        actor_role=current_user.role,
-    )
+    """Список договоров (Т2)."""
+    contracts = await service.list(limit=limit, offset=offset)
     return [ContractResponse.from_domain(c) for c in contracts]
 
 
@@ -99,14 +83,9 @@ async def list_contracts(
     description="Изменяет состояние договора на 'cancelled' и освобождает ячейку.",
 )
 async def cancel_contract(
-    id: UUID = Path(..., description="UUID идентификатор договора"),
+    id: str,
     service: ContractService = Depends(get_contract_service),
-    current_user: JwtClaims = Depends(get_current_user),
 ) -> ContractResponse:
-    """Операция изменения состояния договора с проверкой владения (Т2, А7, П8)."""
-    cancelled = await service.cancel(
-        str(id),
-        actor_id=current_user.user_id,
-        actor_role=current_user.role,
-    )
+    """Операция изменения состояния договора (Т2, П8)."""
+    cancelled = await service.cancel(id)
     return ContractResponse.from_domain(cancelled)

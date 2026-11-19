@@ -27,24 +27,35 @@
 ├── cmd/app/main.py                       # Точка запуска ASGI-сервера Uvicorn и DI
 ├── internal/                             # Внутренний код приложения
 │   ├── config/config.py                  # Модель конфигурации Settings (.env)
-│   ├── controller/health.py              # HTTP роутеры и DTO-схемы ответа (API Layer)
+│   ├── controller/                       # HTTP роутеры, DTO и обработка ошибок (API Layer, ЛР7)
+│   │   ├── box_controller.py             # CRUD эндпоинты для складских боксов (/boxes)
+│   │   ├── contract_controller.py        # Эндпоинты аренды и отмены договоров (/contracts)
+│   │   ├── dto.py                        # Pydantic DTO запросов и ответов
+│   │   ├── error_handler.py              # Централизованный маппинг DomainError -> HTTP Status
+│   │   └── health.py                     # Health Check эндпоинты
 │   ├── database/postgres.py              # Пул соединений asyncpg и retry logic
-│   ├── domain/                           # Доменный слой (ЛР6)
-│   │   ├── errors.py                     # Доменные ошибки (ErrNotFound, ErrAlreadyExists, ...)
-│   │   └── models.py                     # Доменные модели (User, Warehouse, StorageBox)
-│   ├── repository/                       # Слой доступа к данным (DAL / Repository, ЛР6)
+│   ├── domain/                           # Доменный слой (ЛР6, ЛР7)
+│   │   ├── errors.py                     # Доменные ошибки (ErrNotFound, ErrAlreadyExists, ErrConflict, ...)
+│   │   └── models.py                     # Доменные сущности (User, Warehouse, StorageBox, RentContract)
+│   ├── repository/                       # Слой доступа к данным (DAL / Repository, ЛР6, ЛР7)
 │   │   ├── interfaces.py                 # Абстрактные интерфейсы репозиториев
 │   │   └── postgres/                     # Реализации для PostgreSQL (asyncpg)
 │   │       ├── db.py                     # DBTX интерфейс, map_error и транзакции with_tx
 │   │       ├── user_repo.py              # Репозиторий пользователей
 │   │       ├── warehouse_repo.py         # Репозиторий складов
-│   │       └── storage_box_repo.py       # Репозиторий складских ячеек
-│   └── service/health.py                 # Бизнес-логика Use Cases (Service Layer)
+│   │       ├── storage_box_repo.py       # Репозиторий складских ячеек
+│   │       └── contract_repo.py          # Репозиторий договоров аренды
+│   └── service/                          # Бизнес-логика Use Cases (Service Layer, ЛР7)
+│       ├── box_service.py                # CRUD бизнес-логика складских боксов
+│       ├── contract_service.py           # Бизнес-логика аренды, проверка инвариантов и Clock
+│       └── health.py                     # Сервис проверки доступности
 ├── migrations/                           # SQL-миграции схемы БД (golang-migrate)
 │   ├── 000001_init_schema.up.sql         # Создание таблиц 3NF, PK, FK, CHECK, индексы
 │   └── 000001_init_schema.down.sql       # Безопасный откат схемы
-├── tests/                                # Интеграционные тесты слоя репозиториев (ЛР6)
-│   └── test_repositories.py              # 8 сценариев тестирования репозиториев
+├── tests/                                # Модульные и интеграционные тесты
+│   ├── test_repositories.py              # Интеграционные тесты репозиториев (ЛР6)
+│   ├── test_services.py                  # Модульные тесты сервисного слоя с Mock (ЛР7)
+│   └── test_api_endpoints.py             # Приемочные тесты REST API эндпоинтов П1-П9 (ЛР7)
 ├── docs/                                 # Документация и схемы (C4, ERD, Swagger UI)
 ├── docker-compose.yml                    # Оркестрация сервисов: db, migrate, app
 ├── Dockerfile                            # Оптимизированный multi-stage манифест сборки
@@ -126,6 +137,12 @@ docker compose down
 pytest tests/test_repositories.py -v
 ```
 
+### 9. Запуск тестов сервисного слоя и REST API CRUD (ЛР7)
+```bash
+# Модульные тесты с Mock-заглушками и приемочные тесты эндпоинтов (не требуют запущенной СУБД)
+python3 -m pytest tests/test_services.py tests/test_api_endpoints.py -v
+```
+
 ---
 
 ## Документация лабораторных работ
@@ -136,6 +153,7 @@ pytest tests/test_repositories.py -v
   * **ЛР4:** Контейнеризация приложения в Docker (Multi-stage build, .dockerignore), ответы на 5 контрольных вопросов.
   * **ЛР5:** Интеграция с PostgreSQL, миграции схемы (golang-migrate), пул соединений и оркестрация в Docker Compose, ответы на 8 контрольных вопросов.
   * **ЛР6:** Реализация слоя доступа к данным (паттерн Repository, asyncpg, 8 сценариев интеграционных тестов), ответы на 7 контрольных вопросов.
+  * **ЛР7:** Сервисный слой (Service Layer), CRUD-операции, бизнес-правила аренды, инъекция Clock, DTO, централизованная обработка ошибок и приемочные тесты П1–П9, ответы на 8 контрольных вопросов.
 * 📄 **[openapi.yaml](./openapi.yaml)** — спецификация REST API по стандарту OpenAPI 3.0.3.
 
 

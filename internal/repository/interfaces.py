@@ -3,7 +3,7 @@
 Определяют контракт взаимодействия сервисного слоя с хранилищем данных (D в SOLID).
 """
 from typing import Protocol, List, Optional
-from internal.domain import User, Warehouse, StorageBox
+from internal.domain import User, Warehouse, StorageBox, RentContract
 
 
 class UserRepository(Protocol):
@@ -75,4 +75,28 @@ class StorageBoxRepository(Protocol):
 
     async def delete(self, box_id: str) -> None:
         """Удаление бокса по идентификатору."""
+        ...
+
+
+class RentContractRepository(Protocol):
+    """Интерфейс репозитория договоров аренды / бронирований (ЛР №7)."""
+
+    async def create(self, contract: RentContract) -> RentContract:
+        """Создание договора с возвратом сгенерированных ID и created_at."""
+        ...
+
+    async def get_by_id(self, contract_id: str) -> RentContract:
+        """Поиск договора по идентификатору."""
+        ...
+
+    async def list(self, limit: int = 20, offset: int = 0) -> List[RentContract]:
+        """Постраничная выборка договоров."""
+        ...
+
+    async def update_status(self, contract_id: str, status: str) -> None:
+        """Обновление статуса договора (active -> cancelled / completed)."""
+        ...
+
+    async def delete(self, contract_id: str) -> None:
+        """Удаление договора по идентификатору."""
         ...

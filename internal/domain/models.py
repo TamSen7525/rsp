@@ -5,10 +5,9 @@
 Конфиденциальные поля (password_hash) защищены от сериализации в JSON.
 """
 from dataclasses import dataclass, field, asdict
-from datetime import datetime
+from datetime import datetime, date
 from decimal import Decimal
 from typing import Optional
-from uuid import UUID
 
 
 @dataclass
@@ -53,13 +52,33 @@ class StorageBox:
     volume_cbm: Decimal
     floor: int
     monthly_rate: Decimal
-    status: str = "available"
+    status: str = "available"  # 'available', 'reserved', 'occupied', 'maintenance'
     id: Optional[str] = None
     created_at: Optional[datetime] = None
 
     def to_dict(self) -> dict:
         d = asdict(self)
-        # Преобразуем Decimal в float/str для безопасной сериализации при необходимости
         d["volume_cbm"] = str(self.volume_cbm)
         d["monthly_rate"] = str(self.monthly_rate)
+        return d
+
+
+@dataclass
+class RentContract:
+    """Сущность договора аренды / бронирования ячейки (ЛР №7)."""
+    contract_number: str
+    tenant_id: str
+    box_id: str
+    start_date: date
+    end_date: date
+    monthly_price: Decimal
+    status: str = "active"  # 'payment_pending', 'active', 'completed', 'cancelled'
+    id: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["monthly_price"] = str(self.monthly_price)
+        d["start_date"] = self.start_date.isoformat()
+        d["end_date"] = self.end_date.isoformat()
         return d
