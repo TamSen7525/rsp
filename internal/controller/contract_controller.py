@@ -1,9 +1,10 @@
 """
 HTTP-контроллер управления договорами аренды и бронированиями (internal/controller/contract_controller.py).
-Реализует сценарии второй сущности (Т2): POST создание (201 + Location), GET чтение (200), POST отмена (200).
+Реализует сценарии второй сущности (Т2) с валидацией пути (UUID) и параметров запроса (B3).
 """
 from typing import List
-from fastapi import APIRouter, Depends, Response, status
+from uuid import UUID
+from fastapi import APIRouter, Depends, Path, Query, Response, status
 from internal.service import ContractService
 from .dto import ContractCreateRequest, ContractResponse
 
@@ -30,10 +31,10 @@ async def create_contract(
     response: Response,
     service: ContractService = Depends(get_contract_service),
 ) -> ContractResponse:
-    """Оформление договора аренды (Т2, П5)."""
+    """Оформление договора аренды с проверкой DTO и связей дат (Т2, B1, B2, П5)."""
     contract = await service.create(
-        tenant_id=req.tenant_id,
-        box_id=req.box_id,
+        tenant_id=str(req.tenant_id),
+        box_id=str(req.box_id),
         start_date=req.start_date,
         end_date=req.end_date,
     )
@@ -50,11 +51,11 @@ async def create_contract(
     description="Возвращает параметры договора аренды по первичному ключу UUID.",
 )
 async def get_contract(
-    id: str,
+    id: UUID = Path(..., description="UUID идентификатор договора"),
     service: ContractService = Depends(get_contract_service),
 ) -> ContractResponse:
-    """Чтение договора по ID (Т2)."""
-    contract = await service.get(id)
+    """Чтение договора по ID с проверкой формата UUID (Т2, B3)."""
+    contract = await service.get(str(id))
     return ContractResponse.from_domain(contract)
 
 
@@ -63,14 +64,14 @@ async def get_contract(
     response_model=List[ContractResponse],
     status_code=status.HTTP_200_OK,
     summary="Постраничный список договоров",
-    description="Возвращает список договоров с пагинацией limit и offset.",
+    description="Возвращает список договоров с валидируемой пагинацией limit и offset.",
 )
 async def list_contracts(
-    limit: int = 20,
-    offset: int = 0,
+    limit: int = Query(default=20, ge=1, le=100, description="Лимит записей (1-100)"),
+    offset: int = Query(default=0, ge=0, description="Смещение (>= 0)"),
     service: ContractService = Depends(get_contract_service),
 ) -> List[ContractResponse]:
-    """Список договоров (Т2)."""
+    """Список договоров с пагинацией (Т2, B3)."""
     contracts = await service.list(limit=limit, offset=offset)
     return [ContractResponse.from_domain(c) for c in contracts]
 
@@ -83,9 +84,9 @@ async def list_contracts(
     description="Изменяет состояние договора на 'cancelled' и освобождает ячейку.",
 )
 async def cancel_contract(
-    id: str,
+    id: UUID = Path(..., description="UUID идентификатор договора"),
     service: ContractService = Depends(get_contract_service),
 ) -> ContractResponse:
     """Операция изменения состояния договора (Т2, П8)."""
-    cancelled = await service.cancel(id)
+    cancelled = await service.cancel(str(id))
     return ContractResponse.from_domain(cancelled)

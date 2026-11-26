@@ -2,7 +2,8 @@
 Главная точка входа в серверное приложение (cmd/app/main.py).
 Инициализирует веб-сервер FastAPI, связывает слои архитектуры
 (Dependency Injection: Repository -> Service -> Controller),
-настраивает единый обработчик ошибок и запускает ASGI сервер Uvicorn.
+настраивает RequestIdMiddleware, централизованный обработчик ошибок (ЛР8)
+и запускает ASGI сервер Uvicorn.
 """
 import sys
 import time
@@ -25,6 +26,8 @@ from internal.controller import (
     box_router,
     contract_router,
     register_exception_handlers,
+    RequestIdMiddleware,
+    setup_logging,
 )
 from internal.database import db_pool
 from internal.repository import (
@@ -33,6 +36,9 @@ from internal.repository import (
     PostgresStorageBoxRepository,
     PostgresRentContractRepository,
 )
+
+# Инициализация формата логирования с выводом request_id (MDC-аналог, B7)
+setup_logging()
 
 
 class AppState:
@@ -55,7 +61,7 @@ class AppState:
         self.contract_service: ContractService | None = None
 
     def init_dependencies(self, pool) -> None:
-        """Инициализация репозиториев и сервисов бизнес-логики (ЛР №6 и ЛР №7)."""
+        """Инициализация репозиториев и сервисов бизнес-логики (ЛР №6, ЛР №7, ЛР №8)."""
         # 1. Слой репозиториев
         self.user_repo = PostgresUserRepository(pool)
         self.warehouse_repo = PostgresWarehouseRepository(pool)
@@ -117,7 +123,10 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # Настройка CORS
+    # 1. Промежуточное ПО для трассировки запросов через X-Request-ID (B7)
+    app.add_middleware(RequestIdMiddleware)
+
+    # 2. Настройка CORS
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -126,10 +135,10 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    # Единый обработчик ошибок доменного слоя (Т6, Таблица 2)
+    # 3. Централизованный обработчик ошибок (ЛР8, Таблицы 2 и 3, B5, B6, B7)
     register_exception_handlers(app)
 
-    # Регистрация маршрутов API (с префиксом /api/v1 согласно спецификации ЛР2)
+    # 4. Регистрация маршрутов API (с префиксом /api/v1 согласно спецификации ЛР2)
     app.include_router(box_router, prefix="/api/v1")
     app.include_router(contract_router, prefix="/api/v1")
     app.include_router(health_router, prefix="/api/v1")

@@ -8,6 +8,7 @@
 > **Лабораторная работа №5:** Интеграция серверного приложения с СУБД PostgreSQL, миграции схемы базы данных и оркестрация сервисов с помощью Docker Compose  
 > **Лабораторная работа №6:** Реализация слоя доступа к данным (паттерн Repository)  
 > **Лабораторная работа №7:** Реализация слоя бизнес-логики (Service Layer) и CRUD-операций REST API  
+> **Лабораторная работа №8:** Валидация входных данных и централизованная обработка ошибок  
 
 ---
 
@@ -1027,6 +1028,327 @@ tests/test_api_endpoints.py::test_p9_delete_box_204 PASSED               [100%]
      `UPDATE storage_boxes SET status = 'occupied' WHERE id = $1 AND status = 'available';`  
      Если затронуто 0 строк (`rows_affected == 0`), значит, ресурс уже был занят, и сервис возвращает `ErrConflict`.
   3. **Ограничения целостности на уровне БД:** Использование уникальных составных индексов (`UNIQUE (box_id, active_period)`) или ограничений исключения (`EXCLUDE USING gist`), физически запрещающих пересекающиеся временные интервалы на уровне ядра СУБД.
+
+---
+
+## 13. Лабораторная работа №8: Валидация входных данных и централизованная обработка ошибок
+
+> **Тег репозитория:** `lab8`  
+> **Коммит:** `ЛР8: валидация и обработка ошибок`
+
+### 13.1. Цель работы
+Освоить декларативную валидацию входных данных на транспортном уровне с помощью библиотеки Pydantic, распределить уровни проверки данных между слоями приложения (DTO, Service Layer, PostgreSQL) и реализовать централизованную обработку всех типов ошибок с единым форматом JSON-ответа, корректными кодами состояния HTTP, сквозной трассировкой через `X-Request-ID` и сокрытием технических деталей сбоев сервера.
+
+```mermaid
+flowchart TD
+    Client([HTTP Клиент]) -->|HTTP Запрос с телом / параметрами| ReqIdMW[RequestIdMiddleware: извлечение/генерация X-Request-ID]
+    ReqIdMW --> ContextVar[MDC/ContextVar: request_id_ctx]
+    ReqIdMW --> Router[Транспортный уровень: FastAPI Routers]
+    Router --> DTO[Декларативная валидация DTO: Pydantic extra='forbid']
+    DTO -- Ошибка валидации / лишнее поле / битый JSON --> ErrHandler[Централизованный Exception Handler]
+    DTO -- Валидно --> Service[Слой бизнес-логики: Service Layer]
+    Service -- Нарушение бизнес-правил / конфликт --> ErrHandler
+    Service -- Успех --> Repo[Слой доступа к данным: Repository]
+    Repo -- Сбой БД / непредвиденное исключение --> ErrHandler
+    ErrHandler --> Log[Логирование с [request_id] и stack trace]
+    ErrHandler -->|Единый JSON-ответ об ошибке + X-Request-ID| Client
+```
+
+---
+
+### 13.2. Уровни проверки данных
+
+| Уровень | Что проверяется | Где реализуется | Пример в проекте |
+|---|---|---|---|
+| **DTO (транспортный слой)** | Формат, обязательность полей, типы, длина строк, диапазоны чисел, форматы UUID/email, запрет неизвестных полей, связь полей между собой | `internal/controller/dto.py` (Pydantic) | `volume_cbm > 0`, `floor >= 0`, `extra="forbid"`, `end_date > start_date` |
+| **Слой бизнес-логики (Service)** | Бизнес-правила, зависящие от состояния системы и внешнего контекста (времени, БД) | `internal/service/` (`BoxService`, `ContractService`) | Запрет бронирования на прошедшую дату относительно `clock()`, ячейка свободна (`status == 'available'`) |
+| **База данных (PostgreSQL)** | Ограничения целостности данных (последний рубеж защиты) | `migrations/000001_init_schema.up.sql` | `CHECK (volume_cbm > 0)`, `CHECK (monthly_rate >= 0)`, `UNIQUE`, `FOREIGN KEY` |
+
+---
+
+### 13.3. Таблица правил валидации для DTO
+
+#### 1. DTO `BoxCreateRequest` (Создание складского бокса, POST /api/v1/boxes)
+*Настройки:* `model_config = ConfigDict(extra="forbid")` — запрет любых неизвестных полей.
+
+| Поле | Тип | Правило валидации в DTO | Соответствующее ограничение БД (ЛР №5) |
+|---|---|---|---|
+| `warehouse_id` | `UUID` | Обязательное, валидный формат UUIDv4 | `UUID NOT NULL REFERENCES warehouses(id)` |
+| `box_number` | `str` | Обязательное, строка от 1 до 50 символов | `VARCHAR(50) NOT NULL` |
+| `volume_cbm` | `Decimal` | Обязательное, $> 0$ и $\le 1000$ | `NUMERIC(6,2) NOT NULL CHECK (volume_cbm > 0)` |
+| `floor` | `int` | Обязательное, $\ge 0$ и $\le 100$ | `INT NOT NULL CHECK (floor >= 0)` |
+| `monthly_rate` | `Decimal` | Обязательное, $\ge 0$ и $\le 10000000$ | `NUMERIC(10,2) NOT NULL CHECK (monthly_rate >= 0)` |
+| `status` | `str` | Необязательное (default: `available`), регулярное выражение `^(available\|reserved\|occupied\|maintenance)$` | `VARCHAR(20) NOT NULL CHECK (status IN (...))` |
+
+#### 2. DTO `BoxUpdateRequest` (Обновление складского бокса, PUT /api/v1/boxes/{id})
+*Настройки:* `model_config = ConfigDict(extra="forbid")`.
+
+| Поле | Тип | Правило валидации в DTO | Соответствующее ограничение БД (ЛР №5) |
+|---|---|---|---|
+| `box_number` | `str` | Обязательное, строка от 1 до 50 символов | `VARCHAR(50) NOT NULL` |
+| `volume_cbm` | `Decimal` | Обязательное, $> 0$ и $\le 1000$ | `NUMERIC(6,2) NOT NULL CHECK (volume_cbm > 0)` |
+| `floor` | `int` | Обязательное, $\ge 0$ и $\le 100$ | `INT NOT NULL CHECK (floor >= 0)` |
+| `monthly_rate` | `Decimal` | Обязательное, $\ge 0$ и $\le 10000000$ | `NUMERIC(10,2) NOT NULL CHECK (monthly_rate >= 0)` |
+| `status` | `str` | Необязательное (default: `available`), regex `^(available\|reserved\|occupied\|maintenance)$` | `VARCHAR(20) NOT NULL CHECK (status IN (...))` |
+
+#### 3. DTO `ContractCreateRequest` (Оформление договора аренды, POST /api/v1/contracts)
+*Настройки:* `model_config = ConfigDict(extra="forbid")`.
+
+| Поле | Тип | Правило валидации в DTO | Соответствующее ограничение БД (ЛР №5) |
+|---|---|---|---|
+| `tenant_id` | `UUID` | Обязательное, валидный формат UUIDv4 | `UUID NOT NULL REFERENCES users(id)` |
+| `box_id` | `UUID` | Обязательное, валидный формат UUIDv4 | `UUID NOT NULL REFERENCES storage_boxes(id)` |
+| `start_date` | `date` | Обязательное, формат даты ISO `YYYY-MM-DD` | `DATE NOT NULL` |
+| `end_date` | `date` | Обязательное, формат даты ISO `YYYY-MM-DD` | `DATE NOT NULL` |
+| *Связь полей* | — | `@model_validator(mode="after")`: `end_date > start_date` | `CHECK (end_date >= start_date)` |
+
+#### 4. Параметры запроса (Query) и пути (Path)
+| Параметр | Расположение | Правило валидации | Поведение при ошибке |
+|---|---|---|---|
+| `limit` | Query | `int = Query(default=20, ge=1, le=100)` | `400 Bad Request`, `VALIDATION_ERROR`, поле `limit` |
+| `offset` | Query | `int = Query(default=0, ge=0)` | `400 Bad Request`, `VALIDATION_ERROR`, поле `offset` |
+| `id` | Path | `UUID = Path(...)` (валидация UUIDv4) | `400 Bad Request`, `VALIDATION_ERROR`, поле `id` |
+
+---
+
+### 13.4. Коды ошибок API и единый формат ответа
+
+Все ответы об ошибках возвращаются в едином стандартизированном JSON-формате (Таблица 2 спецификации):
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "request validation failed",
+    "details": [
+      {
+        "field": "monthly_rate",
+        "issue": "must be greater than or equal to 0.00"
+      }
+    ],
+    "requestId": "946e6624-40bc-4e56-abe0-5ddc60f16423",
+    "timestamp": "2026-11-26T10:00:00Z"
+  }
+}
+```
+
+#### Сводная таблица кодов ошибок (Таблица 3)
+| Код ошибки (`code`) | HTTP Статус | Когда возникает | Описание для клиента (`message`) | Наличие `details` |
+|---|---|---|---|---|
+| `VALIDATION_ERROR` | `400 Bad Request` | Нарушены правила валидации DTO, параметров пути (`id`) или запроса (`limit`, `offset`), либо связь полей | `"request validation failed"` | Да (список полей и причин) |
+| `MALFORMED_JSON` | `400 Bad Request` | Синтаксическая ошибка в JSON, передано неизвестное поле (`extra="forbid"`), неверный тип данных | `"request body is not valid JSON for this operation"` | Да (при неизвестных полях) |
+| `INVALID_INPUT` | `400 Bad Request` | Нарушено бизнес-правило из сервиса (например, попытка аренды в прошлом) | Понятное сообщение бизнес-логики | Нет |
+| `NOT_FOUND` | `404 Not Found` | Ресурс не найден в БД или запрошен несуществующий путь | `"resource not found"` или текст ошибки | Нет |
+| `CONFLICT` | `409 Conflict` | Конфликт состояния (попытка арендовать занятую ячейку, повторная отмена договора) | Понятное описание конфликта | Нет |
+| `INTERNAL_ERROR` | `500 Internal Server Error` | Непредвиденный сбой сервера, падение базы данных, необработанное исключение | `"internal server error"` (детали скрыты) | Нет |
+| `METHOD_NOT_ALLOWED`| `405 Method Not Allowed` | Запрошен неподдерживаемый HTTP-метод для эндпоинта | `"method not allowed"` | Нет |
+
+---
+
+### 13.5. Ключевые фрагменты кода
+
+#### 1. Декларативная валидация DTO с проверкой связи полей (`internal/controller/dto.py`)
+```python
+class ContractCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # Запрет неизвестных полей (B4)
+
+    tenant_id: UUID = Field(..., description="UUID арендатора")
+    box_id: UUID = Field(..., description="UUID складского бокса")
+    start_date: date = Field(..., description="Дата начала срока аренды")
+    end_date: date = Field(..., description="Дата окончания срока аренды")
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> "ContractCreateRequest":
+        """Проверка связи двух полей (B2): дата окончания позже даты начала."""
+        if self.end_date <= self.start_date:
+            raise ValueError("end_date must be later than start_date")
+        return self
+```
+
+#### 2. Промежуточное ПО для трассировки и логирования (`internal/controller/middleware.py`)
+```python
+request_id_ctx: ContextVar[str] = ContextVar("request_id_ctx", default="-")
+
+class RequestIdFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.request_id = request_id_ctx.get()
+        return True
+
+class RequestIdMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next) -> Response:
+        req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        token = request_id_ctx.set(req_id)
+        request.state.request_id = req_id
+        try:
+            response = await call_next(request)
+        finally:
+            request_id_ctx.reset(token)
+        response.headers["X-Request-ID"] = req_id
+        return response
+```
+
+#### 3. Централизованный обработчик ошибок (`internal/controller/error_handler.py`)
+```python
+def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = exc.errors()
+        is_malformed = any(err.get("type") in ("extra_forbidden", "json_invalid") for err in errors)
+        code = "MALFORMED_JSON" if is_malformed else "VALIDATION_ERROR"
+        message = "request body is not valid JSON for this operation" if is_malformed else "request validation failed"
+
+        details = []
+        for err in errors:
+            loc = [str(p) for p in err.get("loc", ()) if str(p) not in ("body", "__root__")]
+            field = loc[-1] if loc else "request"
+            issue = "unknown field" if err.get("type") == "extra_forbidden" else err.get("msg")
+            details.append({"field": field, "issue": issue})
+
+        return make_error_response(400, code, message, request, details=details)
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        req_id = get_current_request_id(request)
+        logger.error("Unhandled server exception [requestId=%s]: %s", req_id, str(exc), exc_info=True)
+        return make_error_response(500, "INTERNAL_ERROR", "internal server error", request)
+```
+
+---
+
+### 13.6. Таблица приемочных проверок (Таблица 6, П1–П9)
+
+| № | Проверка | Действие / Запрос | Ожидаемый результат | Фактический результат | Статус |
+|---|---|---|---|---|---|
+| **П1** | Создание ресурса с несколькими ошибочными полями | `POST /api/v1/boxes` (`box_number=""`, `volume_cbm=-10`, `floor=-1`, `monthly_rate=-500`) | `400 Bad Request`, `VALIDATION_ERROR`, в `details` все ошибочные поля | `400 Bad Request`, `VALIDATION_ERROR`, в `details` поля `box_number`, `volume_cbm`, `floor`, `monthly_rate`, `status` | **Пройдено** |
+| **П2** | Нарушение связи полей | `POST /api/v1/contracts` (`end_date <= start_date`) | `400 Bad Request`, `VALIDATION_ERROR`, в `details` поле `end_date` | `400 Bad Request`, `VALIDATION_ERROR`, issue: `end_date must be later than start_date` | **Пройдено** |
+| **П3** | Неизвестное поле в теле запроса | `POST /api/v1/boxes` с полем `"role": "admin"` | `400 Bad Request`, `MALFORMED_JSON`, поле `role` | `400 Bad Request`, `MALFORMED_JSON`, `details` содержит `field="role", issue="unknown field"` | **Пройдено** |
+| **П4** | Синтаксически неверный JSON | `POST /api/v1/boxes` с телом `'{"box_number":'` | `400 Bad Request`, `MALFORMED_JSON` | `400 Bad Request`, `code="MALFORMED_JSON"`, `details` содержит `syntax error in JSON` | **Пройдено** |
+| **П5** | GET списка с `limit=1000` | `GET /api/v1/boxes?limit=1000` | `400 Bad Request`, `VALIDATION_ERROR`, поле `limit` | `400 Bad Request`, `VALIDATION_ERROR`, `field="limit"` | **Пройдено** |
+| **П6** | GET ресурса с `id=abc` | `GET /api/v1/boxes/abc` | `400 Bad Request`, `VALIDATION_ERROR`, поле `id` | `400 Bad Request`, `VALIDATION_ERROR`, `field="id"` | **Пройдено** |
+| **П7** | Нарушение бизнес-правила из ЛР #7 | `POST /api/v1/contracts` с датой в прошлом | `400 Bad Request`, `INVALID_INPUT` | `400 Bad Request`, `code="INVALID_INPUT"`, понятное сообщение бизнес-слоя | **Пройдено** |
+| **П8** | Ресурс не найден | `GET /api/v1/boxes/00000000-...` (несуществующий) | `404 Not Found`, `NOT_FOUND` | `404 Not Found`, `code="NOT_FOUND"` | **Пройдено** |
+| **П9** | Запрос при непредвиденном сбое БД | Симуляция падения СУБД / необработанное исключение | `500 Internal Server Error`, `INTERNAL_ERROR`, общее сообщение `"internal server error"`, в логе полный стек с `requestId` | `500 Internal Server Error`, `INTERNAL_ERROR`, текст исключения скрыт от клиента, в логе зафиксирован стек и `requestId` | **Пройдено** |
+
+---
+
+### 13.7. Результаты тестирования
+
+Все тесты (модульные сервисные тесты ЛР7 и приемочные тесты валидации/обработки ошибок ЛР8) выполняются единой командой без подключения к внешней СУБД:
+
+```bash
+python3 -m pytest tests/test_services.py tests/test_api_endpoints.py -v
+```
+
+```text
+tests/test_services.py::test_reject_booking_in_the_past PASSED           [  4%]
+tests/test_services.py::test_reject_invalid_date_interval PASSED         [  8%]
+tests/test_services.py::test_reject_booking_busy_box PASSED              [ 13%]
+tests/test_services.py::test_successful_booking PASSED                   [ 17%]
+tests/test_services.py::test_cancel_contract_and_free_box PASSED         [ 21%]
+tests/test_services.py::test_reject_duplicate_cancel PASSED              [ 26%]
+tests/test_services.py::test_box_service_validation PASSED               [ 30%]
+tests/test_api_endpoints.py::test_success_create_box_201_location_and_request_id PASSED [ 34%]
+tests/test_api_endpoints.py::test_success_list_boxes PASSED              [ 39%]
+tests/test_api_endpoints.py::test_success_update_box PASSED              [ 43%]
+tests/test_api_endpoints.py::test_success_delete_box PASSED              [ 47%]
+tests/test_api_endpoints.py::test_p1_create_box_multiple_invalid_fields PASSED [ 52%]
+tests/test_api_endpoints.py::test_p2_contract_cross_field_dates_validation PASSED [ 56%]
+tests/test_api_endpoints.py::test_p3_unknown_field_in_json_forbidden PASSED [ 60%]
+tests/test_api_endpoints.py::test_p4_syntax_invalid_json_body PASSED     [ 65%]
+tests/test_api_endpoints.py::test_p5_list_boxes_limit_out_of_range PASSED [ 69%]
+tests/test_api_endpoints.py::test_p6_get_box_invalid_uuid_path PASSED    [ 73%]
+tests/test_api_endpoints.py::test_p7_business_rule_violation_service_layer PASSED [ 78%]
+tests/test_api_endpoints.py::test_p8_resource_not_found PASSED           [ 82%]
+tests/test_api_endpoints.py::test_p9_unhandled_server_error_hidden_details PASSED [ 86%]
+tests/test_api_endpoints.py::test_conflict_busy_box_409 PASSED           [ 91%]
+tests/test_api_endpoints.py::test_cancel_contract_repeat_conflict_409 PASSED [ 95%]
+tests/test_api_endpoints.py::test_custom_client_request_id_preserved PASSED [100%]
+
+======================== 23 passed, 8 warnings in 0.27s ========================
+```
+
+---
+
+### 13.8. Ответы на контрольные вопросы к Лабораторной работе №8
+
+#### 1. Почему входным данным нельзя доверять? Приведите примеры проблем, которые предотвращает валидация.
+* **Причина:** Запрос к API может отправлять не только официальный фронтенд, но и любой скрипт, бот, сторонний интегратор или злоумышленник. Клиентские данные могут содержать случайные ошибки, битые типы данных или вредоносные значения.
+* **Проблемы, которые предотвращает валидация:**
+  1. *Попадание некорректных данных в систему:* отрицательная арендная ставка, нулевой или отрицательный объем склада, пустое имя.
+  2. *Непредвиденные ошибки 500:* если передать строку вместо числа или UUID, невалидированное приложение упадет на этапе вычислений или обращения к БД с 500 ошибкой вместо понятного ответа клиенту `400 Bad Request`.
+  3. *Массовое присваивание (Mass Assignment):* подмешивание в JSON полей, которые клиент не имеет права менять (например, `"role": "admin"`, `"is_verified": true`).
+  4. *Угрозы безопасности:* отсечение слишком длинных строк (DoS по памяти) и некорректных форматов до того, как они достигнут бизнес-логики и базы данных.
+
+#### 2. Какие проверки выполняются в DTO, какие — в сервисе, а какие — в базе данных? Почему?
+* **В DTO (Транспортный слой):**
+  * *Что проверяется:* формальные синтаксические свойства данных — обязательность полей, соответствие типов, форматы (UUID, email), границы чисел (`ge=0`), длина строк (`min_length`, `max_length`), запрет неизвестных полей (`extra="forbid"`), взаимная непротиворечивость полей (`end_date > start_date`).
+  * *Почему:* выполняется быстро в памяти без обращения к внешним системам; позволяет сразу отсечь мусорные запросы и вернуть клиенту список **всех** ошибок валидации за один раз.
+* **В Сервисе (Бизнес-логика):**
+  * *Что проверяется:* правила предметной области, зависящие от текущего состояния системы и внешнего контекста — доступность ячейки в текущий момент (`status == 'available'`), бронирование не в прошлом относительно `clock()`, существование связанных сущностей в БД, правила повторной отмены договора.
+  * *Почему:* DTO не имеет доступа к базе данных и не знает текущего состояния других сущностей; сервис может вызываться не только по HTTP, но и из очередей или CLI, где эти бизнес-правила должны неукоснительно соблюдаться.
+* **В Базе данных:**
+  * *Что проверяется:* ограничения целостности схемы (`NOT NULL`, `CHECK`, `UNIQUE`, `FOREIGN KEY`).
+  * *Почему:* последний рубеж обороны. Даже если в коде приложения возникнет баг или к базе обратится прямой SQL-скрипт администратора, СУБД физически не допустит нарушения целостности данных.
+
+#### 3. Как отличить отсутствующее в JSON поле от поля со значением 0? Почему это важно для валидации?
+* **Как отличить:**
+  * В Python / Pydantic непереданное поле имеет специальный маркер отсутствия (отсутствует в словаре запроса или требует значения по умолчанию `Field(default=...)`), в то время как `0` — это конкретное числовое значение.
+  * В строго типизированных языках (Java, C#) вместо примитивных типов (`int`, `double`), которые по умолчанию инициализируются нулем `0`, используют ссылочные типы-обертки (`Integer`, `Double`, `int?` в C# или `Optional` в Python). Если поле не передано в JSON, оно принимает значение `None` (`null`), а если передано `"capacity": 0`, оно равно числу `0`.
+* **Почему это важно:**
+  * При частичном обновлении (PATCH) отсутствие поля означает: *«оставить текущее значение без изменений»*, а значение `0` означает: *«установить значение равным нулю»*.
+  * Для правила «поле обязательно» (`@NotNull` / `Field(...)`) примитивный `0` может быть ошибочно принят за переданное корректное число, что пропустит некорректный запрос.
+
+#### 4. Что такое массовое присваивание и как от него защищает запрет неизвестных полей?
+* **Массовое присваивание (Mass Assignment / Over-posting):** Уязвимость, при которой фреймворк или разработчик автоматически копирует все поля из входящего JSON-запроса напрямую во внутреннюю модель или запись базы данных.
+* *Пример атаки:* Пользователь регистрируется и отправляет `{"email": "user@test.ru", "password": "123", "role": "admin"}`. Если сервер слепо десериализует тело в модель `User`, злоумышленник получает права администратора.
+* **Как защищает запрет неизвестных полей (`extra="forbid"`):**
+  * Настройка `extra="forbid"` инструктирует валидатор строго проверять соответствие ключей JSON-объекта белому списку полей DTO.
+  * Если клиент передает хотя бы одно неизвестное контракту поле (например, `"role": "admin"`), запрос немедленно отклоняется с ошибкой `400 Bad Request` и кодом `MALFORMED_JSON`. Доменная модель полностью защищена от скрытых мутаций.
+
+#### 5. Как работает централизованный обработчик ошибок и чем он лучше обработки ошибок в каждом обработчике?
+* **Принцип работы:**
+  * HTTP-обработчики (контроллеры) не содержат блоков `try/except` для формирования ответов об ошибках. При возникновении проблемы (бизнес-ошибка, не найден ресурс, ошибка валидации) код просто выбрасывает исключение (`raise ErrNotFound(...)`, `raise ErrConflict(...)`).
+  * Фреймворк перехватывает всплывающее исключение на верхнем уровне через единый компонент (`@app.exception_handler`), преобразует его в соответствующий HTTP-код (400, 404, 409, 500) и сериализует в единый JSON-формат ошибки.
+* **Преимущества перед обработкой в каждом методе:**
+  1. *Устранение дублирования кода (DRY):* логика маппинга ошибок и форматирования JSON написана один раз, а не копируется в десятки эндпоинтов.
+  2. *Гарантия единого контракта API:* клиент всегда получает ошибки в одном и том же стандартизированном формате с полями `code`, `message`, `requestId`, `timestamp`.
+  3. *Надежность сокрытия сбоев:* невозможно случайно «забыть» перехватить ошибку в новом эндпоинте — любые непредвиденные исключения гарантированно попадают в глобальный catch-all обработчик 500.
+  4. *Чистота контроллеров:* код контроллеров остается лаконичным и сфокусированным только на успешном («happy path») сценарии.
+
+#### 6. Чем ошибки 4xx отличаются от ошибок 5xx? Почему текст системной ошибки нельзя возвращать клиенту?
+* **Отличие 4xx от 5xx:**
+  * **Ошибки 4xx (Client Error):** Ошибка на стороне клиента. Клиент прислал некорректные данные, запросил несуществующий ресурс или нарушил бизнес-правило. Сообщение об ошибке должно быть понятным и детальным, чтобы клиент мог исправить свой запрос.
+  * **Ошибки 5xx (Server Error):** Сбой на стороне сервера. Упала база данных, переполнился диск, произошел сетевой таймаут или случился баг в коде. Клиент сформировал запрос корректно, проблема возникла внутри инфраструктуры.
+* **Почему нельзя возвращать клиенту текст системной ошибки (стек вызовов, SQL-запрос):**
+  * *Утечка информации о внутренней архитектуре (Information Disclosure):* Трассировка стека раскрывает версии операционной системы, пути к файлам на сервере, имена таблиц и столбцов БД, используемые библиотеки и фреймворки.
+  * *Облегчение таргетированных атак:* Злоумышленник может использовать детали исключения для подбора эксплойтов под конкретную уязвимую версию библиотеки или конструирования специализированных SQL-инъекций.
+  * *Безопасный подход:* Клиенту отдается только общее обезличенное сообщение (`"internal server error"`) и `requestId`. Полный стек и технические подробности пишутся исключительно во внутренний журнал сервера.
+
+#### 7. Зачем в ответе об ошибке машиночитаемый код и идентификатор запроса?
+* **Машиночитаемый код (`code`):**
+  * Текстовое сообщение (`message`) пишется для человека и может меняться в зависимости от локализации (русский/английский), правок формулировок или обновления версий API.
+  * Фронтенд, мобильное приложение или сторонний сервис не могут надежно ориентироваться на текст `message`. Фиксированный строковый код (`code`: `VALIDATION_ERROR`, `MALFORMED_JSON`, `CONFLICT`) позволяет клиентской программе однозначно распознать причину ошибки по `switch/case` и показать пользователю нужный экран (например, подсветить поле красным или предложить восстановить пароль).
+* **Идентификатор запроса (`requestId` / `X-Request-ID`):**
+  * Связывает конкретный ответ клиенту с записями в распределенном журнале (логах) сервера.
+  * Если у пользователя произошла ошибка 500, он сообщает в службу поддержки свой `requestId`. Администратор мгновенно находит в Kibana / Elasticsearch / лог-файле точную строчку сбоя и полный стек вызовов, не пытаясь воспроизвести проблему вслепую.
+
+#### 8. Что такое промежуточное ПО (middleware, фильтр) и в каком порядке оно выполняется относительно обработчика?
+* **Промежуточное ПО (Middleware / Filter):** Компонент конвейера обработки HTTP-запросов (HTTP Pipeline), который перехватывает запрос до того, как он попадет в контроллер, и ответ после того, как контроллер его сформирует.
+* **Порядок выполнения («принцип луковицы / матрешки»):**
+  1. *Прямой ход (до обработчика):* Запрос последовательно проходит через цепочку Middleware снаружи внутрь (`Middleware 1 -> Middleware 2 -> ... -> Handler`). На этом этапе middleware может проверить заголовки, сгенерировать `X-Request-ID`, проверить аутентификацию, распарсить cookies.
+  2. *Выполнение целевого обработчика:* Контроллер выполняет бизнес-сценарий и возвращает ответ.
+  3. *Обратный ход (после обработчика):* Сформированный ответ возвращается обратно через ту же цепочку middleware изнутри наружу (`Handler -> ... -> Middleware 2 -> Middleware 1 -> Client`). На этом этапе middleware может добавить заголовок `X-Request-ID`, сжать тело ответа (Gzip), добавить CORS-заголовки или залогировать длительность выполнения запроса.
+
+---
+
+### 13.9. Выводы
+В рамках лабораторной работы №8:
+1. Реализована строгая декларативная валидация DTO с помощью Pydantic v2: запрещены лишние поля (`extra="forbid"`), валидируются форматы UUID, диапазоны чисел, строковые ограничения и взаимосвязи полей дат (`end_date > start_date`).
+2. Добавлено промежуточное ПО `RequestIdMiddleware` и фильтр логирования `RequestIdFilter`, обеспечивающие сквозную передачу и возврат идентификатора `X-Request-ID` во всех ответах и строках журнала.
+3. Разработан централизованный обработчик ошибок (`register_exception_handlers`), гарантирующий единый формат ответа об ошибке (Таблица 2, Таблица 3), сокрытие технического стека при ошибках 500 и отсутствие ручного формирования ошибок в контроллерах.
+4. Обновлена спецификация OpenAPI 3.0 (`openapi.yaml`) с добавлением схем `ErrorResponse`, `ApiError`, `FieldIssue`.
+5. Написан комплекс приемочных тестов на уровне HTTP (П1–П9), подтвердивший корректность работы всех механизмов валидации и обработки ошибок (23 теста успешно пройдены).
+
 
 
 

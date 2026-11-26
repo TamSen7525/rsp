@@ -1,9 +1,10 @@
 """
 HTTP-контроллер управления складскими боксами (internal/controller/box_controller.py).
-Реализует полный CRUD (Т1): POST (201 + Location), GET (200), GET список (200), PUT (200), DELETE (204).
+Реализует полный CRUD (Т1) с валидацией параметров пути (UUID) и запроса (limit, offset) (B3).
 """
 from typing import List
-from fastapi import APIRouter, Depends, Response, status
+from uuid import UUID
+from fastapi import APIRouter, Depends, Path, Query, Response, status
 from internal.service import BoxService
 from .dto import BoxCreateRequest, BoxUpdateRequest, BoxResponse
 
@@ -32,7 +33,7 @@ async def create_box(
 ) -> BoxResponse:
     """Создание бокса (Т1, П1)."""
     box = await service.create(
-        warehouse_id=req.warehouse_id,
+        warehouse_id=str(req.warehouse_id),
         box_number=req.box_number,
         volume_cbm=req.volume_cbm,
         floor=req.floor,
@@ -52,11 +53,11 @@ async def create_box(
     description="Возвращает параметры бокса по первичному ключу UUID.",
 )
 async def get_box(
-    id: str,
+    id: UUID = Path(..., description="UUID идентификатор бокса"),
     service: BoxService = Depends(get_box_service),
 ) -> BoxResponse:
-    """Чтение бокса по ID (Т1, П4)."""
-    box = await service.get(id)
+    """Чтение бокса по ID с валидацией UUID пути (Т1, B3, П4, П6)."""
+    box = await service.get(str(id))
     return BoxResponse.from_domain(box)
 
 
@@ -65,14 +66,14 @@ async def get_box(
     response_model=List[BoxResponse],
     status_code=status.HTTP_200_OK,
     summary="Постраничный список боксов",
-    description="Возвращает список боксов с пагинацией limit и offset.",
+    description="Возвращает список боксов с валидируемой пагинацией (limit от 1 до 100, offset >= 0).",
 )
 async def list_boxes(
-    limit: int = 20,
-    offset: int = 0,
+    limit: int = Query(default=20, ge=1, le=100, description="Лимит записей (от 1 до 100)"),
+    offset: int = Query(default=0, ge=0, description="Смещение (не меньше 0)"),
     service: BoxService = Depends(get_box_service),
 ) -> List[BoxResponse]:
-    """Список боксов с пагинацией (Т1, П2)."""
+    """Список боксов с пагинацией (Т1, B3, П2, П5)."""
     boxes = await service.list(limit=limit, offset=offset)
     return [BoxResponse.from_domain(b) for b in boxes]
 
@@ -85,13 +86,13 @@ async def list_boxes(
     description="Обновляет параметры существующего бокса (PUT).",
 )
 async def update_box(
-    id: str,
-    req: BoxUpdateRequest,
+    id: UUID = Path(..., description="UUID идентификатор бокса"),
+    req: BoxUpdateRequest = ...,
     service: BoxService = Depends(get_box_service),
 ) -> BoxResponse:
     """Изменение бокса (Т1, П3)."""
     updated = await service.update(
-        box_id=id,
+        box_id=str(id),
         box_number=req.box_number,
         volume_cbm=req.volume_cbm,
         floor=req.floor,
@@ -108,9 +109,9 @@ async def update_box(
     description="Удаляет бокс по ID. Возвращает статус 204 No Content без тела ответа.",
 )
 async def delete_box(
-    id: str,
+    id: UUID = Path(..., description="UUID идентификатор бокса"),
     service: BoxService = Depends(get_box_service),
 ) -> Response:
     """Удаление бокса (Т1, П9)."""
-    await service.delete(id)
+    await service.delete(str(id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

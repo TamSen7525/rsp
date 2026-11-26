@@ -143,6 +143,42 @@ pytest tests/test_repositories.py -v
 python3 -m pytest tests/test_services.py tests/test_api_endpoints.py -v
 ```
 
+### 10. Лабораторная работа №8: Валидация входных данных и централизованная обработка ошибок (ЛР8)
+
+В рамках ЛР8 реализована строгая декларативная валидация DTO (Pydantic v2), промежуточное ПО сквозной трассировки (`RequestIdMiddleware`) и централизованная обработка ошибок с единым форматом ответа (`register_exception_handlers`):
+
+#### Единый формат ответа об ошибке (JSON)
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "request validation failed",
+    "details": [
+      {
+        "field": "monthly_rate",
+        "issue": "must be greater than or equal to 0.00"
+      }
+    ],
+    "requestId": "946e6624-40bc-4e56-abe0-5ddc60f16423",
+    "timestamp": "2026-11-26T10:00:00Z"
+  }
+}
+```
+
+* **Коды ошибок (`code`):**
+  * `VALIDATION_ERROR` (400) — нарушение правил валидации полей DTO, пути (`id`) или параметров запроса (`limit`, `offset`), либо связи полей (`end_date > start_date`).
+  * `MALFORMED_JSON` (400) — синтаксическая ошибка JSON или передача неизвестных полей (`extra="forbid"`).
+  * `INVALID_INPUT` (400) — нарушение бизнес-правила предметной области из сервиса.
+  * `NOT_FOUND` (404) — ресурс не найден в БД или неизвестный путь.
+  * `CONFLICT` (409) — конфликт состояния ресурса (бронирование занятой ячейки, повторная отмена договора).
+  * `INTERNAL_ERROR` (500) — непредвиденный сбой сервера (технические детали скрыты, полный стек пишется в журнал с `requestId`).
+* **Заголовок `X-Request-ID`:** возвращается в каждом ответе сервера и связывает ответ клиенту с записью в системном журнале.
+
+#### Команда запуска тестов валидации и обработки ошибок (П1–П9):
+```bash
+python3 -m pytest tests/test_services.py tests/test_api_endpoints.py -v
+```
+
 ---
 
 ## Документация лабораторных работ
@@ -154,6 +190,7 @@ python3 -m pytest tests/test_services.py tests/test_api_endpoints.py -v
   * **ЛР5:** Интеграция с PostgreSQL, миграции схемы (golang-migrate), пул соединений и оркестрация в Docker Compose, ответы на 8 контрольных вопросов.
   * **ЛР6:** Реализация слоя доступа к данным (паттерн Repository, asyncpg, 8 сценариев интеграционных тестов), ответы на 7 контрольных вопросов.
   * **ЛР7:** Сервисный слой (Service Layer), CRUD-операции, бизнес-правила аренды, инъекция Clock, DTO, централизованная обработка ошибок и приемочные тесты П1–П9, ответы на 8 контрольных вопросов.
-* 📄 **[openapi.yaml](./openapi.yaml)** — спецификация REST API по стандарту OpenAPI 3.0.3.
+  * **ЛР8:** Валидация входных данных (DTO, запрет неизвестных полей extra="forbid", связь полей), централизованная обработка ошибок, RequestIdMiddleware и RequestIdFilter (MDC), сокрытие 500 ошибок, приемочные проверки П1–П9, ответы на 8 контрольных вопросов.
+* 📄 **[openapi.yaml](./openapi.yaml)** — спецификация REST API по стандарту OpenAPI 3.0.3 (схемами ErrorResponse, ApiError, FieldIssue).
 
 

@@ -685,33 +685,68 @@ components:
 
   schemas:
     # --------------------------------------------------------------------------
-    # Common Error Schema
+    # Common Error Schema (ЛР8, Таблица 2 и Таблица 3)
     # --------------------------------------------------------------------------
     ErrorResponse:
       type: object
       required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ApiError'
+
+    ApiError:
+      type: object
+      required:
         - code
         - message
+        - requestId
+        - timestamp
       properties:
         code:
           type: string
-          example: "RESOURCE_NOT_FOUND"
-          description: Машиночитаемый код ошибки
+          enum:
+            - VALIDATION_ERROR
+            - MALFORMED_JSON
+            - INVALID_INPUT
+            - NOT_FOUND
+            - CONFLICT
+            - INTERNAL_ERROR
+          example: "VALIDATION_ERROR"
+          description: Машиночитаемый код ошибки из таблицы 3
         message:
           type: string
-          example: "Запрашиваемый ресурс не найден в системе"
-          description: Понятное описание ошибки
+          example: "request validation failed"
+          description: Понятное человеку сообщение об ошибке (для 500 - только общее)
+        details:
+          type: array
+          description: Список ошибочных полей (при наличии)
+          items:
+            $ref: '#/components/schemas/FieldIssue'
+        requestId:
+          type: string
+          example: "946e6624-40bc-4e56-abe0-5ddc60f16423"
+          description: Идентификатор запроса, совпадает с X-Request-ID
         timestamp:
           type: string
           format: date-time
-          example: "2026-10-01T12:00:00Z"
-          description: Время возникновения ошибки
-        details:
-          type: array
-          description: Дополнительные детали валидации (при наличии)
-          items:
-            type: string
-            example: "Поле 'email' должно содержать корректный адрес"
+          example: "2026-11-26T10:00:00Z"
+          description: Время ошибки в UTC (ISO 8601)
+
+    FieldIssue:
+      type: object
+      required:
+        - field
+        - issue
+      properties:
+        field:
+          type: string
+          example: "monthly_rate"
+          description: Имя поля в JSON
+        issue:
+          type: string
+          example: "must be greater than or equal to 0.00"
+          description: Описание сути ошибки валидации
 
     # --------------------------------------------------------------------------
     # Authentication Schemas
