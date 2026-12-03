@@ -32,10 +32,10 @@ class Settings(BaseSettings):
     REDIS_HOST: str = "localhost"
     REDIS_PORT: int = 6379
 
-    # Параметры безопасности и JWT
-    JWT_SECRET: str = "super-secret-jwt-key-change-in-production"
-    JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    # Параметры безопасности и JWT (ЛР №9, А1: секрет не хранится в коде)
+    JWT_SECRET: str = Field(..., min_length=16, description="Секретный ключ подписи JWT из переменных окружения")
+    JWT_ALGORITHM: str = Field(default="HS256", description="Алгоритм подписи JWT")
+    JWT_TTL: int = Field(default=3600, ge=60, description="Время жизни JWT токена в секундах")
 
     model_config = SettingsConfigDict(
         env_file=".env",

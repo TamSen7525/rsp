@@ -4,6 +4,8 @@ from .errors import (
     ErrAlreadyExists,
     ErrConflict,
     ErrInvalidInput,
+    ErrUnauthorized,
+    ErrForbidden,
 )
 from .models import User, Warehouse, StorageBox, RentContract
 
@@ -13,6 +15,8 @@ __all__ = [
     "ErrAlreadyExists",
     "ErrConflict",
     "ErrInvalidInput",
+    "ErrUnauthorized",
+    "ErrForbidden",
     "User",
     "Warehouse",
     "StorageBox",

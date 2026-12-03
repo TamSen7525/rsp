@@ -198,8 +198,10 @@ paths:
     get:
       tags:
         - Storage Boxes
-      summary: Каталог боксов с фильтрацией (для клиентов)
+      summary: Каталог боксов с фильтрацией (требуется аутентификация)
       operationId: getBoxes
+      security:
+        - BearerAuth: []
       parameters:
         - name: warehouse_id
           in: query
@@ -240,6 +242,12 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/StorageBoxResponse'
+        '401':
+          description: Требуется аутентификация (отсутствует или невалиден JWT-токен)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       tags:
         - Storage Boxes
@@ -709,6 +717,8 @@ components:
             - VALIDATION_ERROR
             - MALFORMED_JSON
             - INVALID_INPUT
+            - UNAUTHORIZED
+            - FORBIDDEN
             - NOT_FOUND
             - CONFLICT
             - INTERNAL_ERROR

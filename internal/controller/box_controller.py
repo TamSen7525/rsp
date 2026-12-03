@@ -5,8 +5,9 @@ HTTP-контроллер управления складскими боксам
 from typing import List
 from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Query, Response, status
-from internal.service import BoxService
+from internal.service import BoxService, JwtClaims
 from .dto import BoxCreateRequest, BoxUpdateRequest, BoxResponse
+from .middleware import get_current_user, require_admin
 
 router = APIRouter(prefix="/boxes", tags=["Storage Boxes"])
 
@@ -30,6 +31,7 @@ async def create_box(
     req: BoxCreateRequest,
     response: Response,
     service: BoxService = Depends(get_box_service),
+    _admin: JwtClaims = Depends(require_admin),
 ) -> BoxResponse:
     """Создание бокса (Т1, П1)."""
     box = await service.create(
@@ -89,6 +91,7 @@ async def update_box(
     id: UUID = Path(..., description="UUID идентификатор бокса"),
     req: BoxUpdateRequest = ...,
     service: BoxService = Depends(get_box_service),
+    _admin: JwtClaims = Depends(require_admin),
 ) -> BoxResponse:
     """Изменение бокса (Т1, П3)."""
     updated = await service.update(
@@ -111,6 +114,7 @@ async def update_box(
 async def delete_box(
     id: UUID = Path(..., description="UUID идентификатор бокса"),
     service: BoxService = Depends(get_box_service),
+    _admin: JwtClaims = Depends(require_admin),
 ) -> Response:
     """Удаление бокса (Т1, П9)."""
     await service.delete(str(id))

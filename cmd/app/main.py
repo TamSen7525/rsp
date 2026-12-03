@@ -20,13 +20,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from internal.config import get_settings
-from internal.service import HealthService, BoxService, ContractService
+from internal.service import HealthService, BoxService, ContractService, AuthService, JwtProvider
 from internal.controller import (
     health_router,
     box_router,
     contract_router,
+    auth_router,
     register_exception_handlers,
     RequestIdMiddleware,
+    JwtAuthMiddleware,
     setup_logging,
 )
 from internal.database import db_pool
@@ -56,12 +58,20 @@ class AppState:
         self.storage_box_repo: PostgresStorageBoxRepository | None = None
         self.contract_repo: PostgresRentContractRepository | None = None
 
+        # Провайдер JWT (считывает секрет и TTL из переменных окружения)
+        self.jwt_provider = JwtProvider(
+            secret=self.settings.JWT_SECRET,
+            algorithm=self.settings.JWT_ALGORITHM,
+            ttl_seconds=self.settings.JWT_TTL,
+        )
+
         # Сервисы бизнес-логики (Service Layer)
         self.box_service: BoxService | None = None
         self.contract_service: ContractService | None = None
+        self.auth_service: AuthService | None = None
 
     def init_dependencies(self, pool) -> None:
-        """Инициализация репозиториев и сервисов бизнес-логики (ЛР №6, ЛР №7, ЛР №8)."""
+        """Инициализация репозиториев и сервисов бизнес-логики (ЛР №6, ЛР №7, ЛР №8, ЛР №9)."""
         # 1. Слой репозиториев
         self.user_repo = PostgresUserRepository(pool)
         self.warehouse_repo = PostgresWarehouseRepository(pool)
@@ -77,6 +87,10 @@ class AppState:
             contract_repo=self.contract_repo,
             box_repo=self.storage_box_repo,
             user_repo=self.user_repo,
+        )
+        self.auth_service = AuthService(
+            user_repo=self.user_repo,
+            jwt_provider=self.jwt_provider,
         )
         print("[DI] Слой репозиториев и слой сервисов успешно инициализированы")
 
@@ -123,10 +137,13 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # 1. Промежуточное ПО для трассировки запросов через X-Request-ID (B7)
+    # 1. Промежуточное ПО JWT-аутентификации (внутренний слой, выполняется после RequestIdMiddleware)
+    app.add_middleware(JwtAuthMiddleware)
+
+    # 2. Промежуточное ПО для трассировки запросов через X-Request-ID (внешний слой, выполняется первым)
     app.add_middleware(RequestIdMiddleware)
 
-    # 2. Настройка CORS
+    # 3. Настройка CORS
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -135,10 +152,11 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    # 3. Централизованный обработчик ошибок (ЛР8, Таблицы 2 и 3, B5, B6, B7)
+    # 4. Централизованный обработчик ошибок (ЛР8, ЛР9)
     register_exception_handlers(app)
 
-    # 4. Регистрация маршрутов API (с префиксом /api/v1 согласно спецификации ЛР2)
+    # 5. Регистрация маршрутов API (с префиксом /api/v1 согласно спецификации ЛР2)
+    app.include_router(auth_router, prefix="/api/v1")
     app.include_router(box_router, prefix="/api/v1")
     app.include_router(contract_router, prefix="/api/v1")
     app.include_router(health_router, prefix="/api/v1")

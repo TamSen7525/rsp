@@ -9,7 +9,7 @@ from typing import Optional, List
 from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 
-from internal.domain import StorageBox, RentContract
+from internal.domain import StorageBox, RentContract, User
 
 
 # ==============================================================================
@@ -221,3 +221,89 @@ class ContractResponse(BaseModel):
             status=c.status,
             created_at=c.created_at,
         )
+
+
+# ==============================================================================
+# DTO для Аутентификации и Авторизации (ЛР №9, А2, А3)
+# ==============================================================================
+
+class RegisterRequest(BaseModel):
+    """Тело запроса регистрации нового пользователя."""
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(
+        ...,
+        max_length=255,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        description="Электронная почта пользователя",
+        json_schema_extra={"example": "ivanov@example.com"},
+    )
+    password: str = Field(
+        ...,
+        min_length=8,
+        max_length=72,
+        description="Пароль (не менее 8 и не более 72 символов)",
+        json_schema_extra={"example": "Str0ngP@ssw0rd!"},
+    )
+    full_name: str = Field(
+        ...,
+        min_length=1,
+        max_length=150,
+        description="ФИО пользователя",
+        json_schema_extra={"example": "Иванов Иван Иванович"},
+    )
+    phone: str = Field(
+        ...,
+        min_length=5,
+        max_length=30,
+        description="Контактный номер телефона",
+        json_schema_extra={"example": "+79991234567"},
+    )
+
+
+class LoginRequest(BaseModel):
+    """Тело запроса входа в систему."""
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(
+        ...,
+        max_length=255,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        description="Электронная почта пользователя",
+        json_schema_extra={"example": "ivanov@example.com"},
+    )
+    password: str = Field(
+        ...,
+        min_length=1,
+        max_length=72,
+        description="Пароль",
+        json_schema_extra={"example": "Str0ngP@ssw0rd!"},
+    )
+
+
+class UserResponse(BaseModel):
+    """Схема ответа с данными пользователя (строго без password и password_hash)."""
+    id: str
+    email: str
+    full_name: str
+    phone: str
+    role: str
+    created_at: Optional[datetime] = None
+
+    @classmethod
+    def from_domain(cls, user: User) -> "UserResponse":
+        return cls(
+            id=str(user.id),
+            email=user.email,
+            full_name=user.full_name,
+            phone=user.phone,
+            role=user.role,
+            created_at=user.created_at,
+        )
+
+
+class AuthResponse(BaseModel):
+    """Схема ответа с выпущенным JWT-токеном."""
+    accessToken: str
+    tokenType: str = "Bearer"
+    expiresIn: int

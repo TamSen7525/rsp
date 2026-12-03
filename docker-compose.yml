@@ -45,6 +45,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: ${DB_NAME}
       DB_MAX_CONNS: 10
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_TTL: ${JWT_TTL:-3600}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
     depends_on:
       db:
         condition: service_healthy

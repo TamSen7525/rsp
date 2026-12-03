@@ -20,6 +20,8 @@ from internal.domain import (
     ErrInvalidInput,
     ErrConflict,
     ErrAlreadyExists,
+    ErrUnauthorized,
+    ErrForbidden,
 )
 from .middleware import request_id_ctx
 
@@ -171,6 +173,26 @@ def register_exception_handlers(app: FastAPI) -> None:
             status_code=status.HTTP_409_CONFLICT,
             code="CONFLICT",
             message=exc.detail or "resource already exists",
+            request=request,
+        )
+
+    @app.exception_handler(ErrUnauthorized)
+    async def unauthorized_domain_handler(request: Request, exc: ErrUnauthorized) -> JSONResponse:
+        """Ошибка аутентификации (401 UNAUTHORIZED)."""
+        return make_error_response(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code="UNAUTHORIZED",
+            message=exc.detail or "unauthorized",
+            request=request,
+        )
+
+    @app.exception_handler(ErrForbidden)
+    async def forbidden_domain_handler(request: Request, exc: ErrForbidden) -> JSONResponse:
+        """Ошибка авторизации / недостаточно прав (403 FORBIDDEN)."""
+        return make_error_response(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="FORBIDDEN",
+            message=exc.detail or "forbidden",
             request=request,
         )
 

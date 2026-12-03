@@ -20,8 +20,16 @@ from internal.service import BoxService, ContractService
 
 @pytest.fixture
 def client():
-    """Тестовый клиент FastAPI (без проброса необработанных 500 на уровень pytest)."""
-    return TestClient(app, raise_server_exceptions=False)
+    """Тестовый клиент FastAPI с авторизацией администратора для проверки валидации и CRUD."""
+    admin_token = app_state.jwt_provider.generate_token(
+        "a1b2c3d4-9999-9999-9999-000000000009",
+        "admin",
+    )
+    return TestClient(
+        app,
+        raise_server_exceptions=False,
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
 
 
 @pytest.fixture(autouse=True)

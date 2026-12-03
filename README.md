@@ -179,6 +179,33 @@ python3 -m pytest tests/test_services.py tests/test_api_endpoints.py -v
 python3 -m pytest tests/test_services.py tests/test_api_endpoints.py -v
 ```
 
+### 11. Лабораторная работа №9: Аутентификация и авторизация (JWT и RBAC)
+
+В рамках ЛР9 внедрена защита REST API на основе подписанных JWT-токенов (HS256), bcrypt-хэширование паролей, ролевой доступ (RBAC) и проверка принадлежности ресурсов (Ownership):
+
+* **Публичные эндпоинты:** `GET /health`, `GET /api/v1/health`, `POST /api/v1/auth/register`, `POST /api/v1/auth/login`.
+* **Роли (RBAC):**
+  * `user` — чтение боксов (`GET /boxes`), оформление, просмотр и отмена **только своих** договоров аренды (`/contracts`).
+  * `admin` — полный доступ, включая создание/изменение/удаление боксов (`POST/PUT/DELETE /boxes`) и управление любыми договорами.
+* **Переменные окружения (`.env`):** `JWT_SECRET` (секретный ключ, не хранится в коде), `JWT_TTL=3600`, `JWT_ALGORITHM=HS256`.
+
+#### Пример авторизованного запроса:
+```bash
+# 1. Вход и получение токена
+TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"StrongPassword123!"}' | jq -r .accessToken)
+
+# 2. Обращение к защищенному эндпоинту
+curl -i http://localhost:8080/api/v1/contracts \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+#### Команда запуска тестов безопасности:
+```bash
+python3 -m pytest tests/test_services.py tests/test_api_endpoints.py tests/test_auth.py -v
+```
+
 ---
 
 ## Документация лабораторных работ
@@ -191,6 +218,7 @@ python3 -m pytest tests/test_services.py tests/test_api_endpoints.py -v
   * **ЛР6:** Реализация слоя доступа к данным (паттерн Repository, asyncpg, 8 сценариев интеграционных тестов), ответы на 7 контрольных вопросов.
   * **ЛР7:** Сервисный слой (Service Layer), CRUD-операции, бизнес-правила аренды, инъекция Clock, DTO, централизованная обработка ошибок и приемочные тесты П1–П9, ответы на 8 контрольных вопросов.
   * **ЛР8:** Валидация входных данных (DTO, запрет неизвестных полей extra="forbid", связь полей), централизованная обработка ошибок, RequestIdMiddleware и RequestIdFilter (MDC), сокрытие 500 ошибок, приемочные проверки П1–П9, ответы на 8 контрольных вопросов.
+  * **ЛР9:** Аутентификация и авторизация JWT (bcrypt, PyJWT, JwtAuthMiddleware, RBAC `user`/`admin`, проверка владения ресурсом, тесты безопасности), ответы на 7 контрольных вопросов.
 * 📄 **[openapi.yaml](./openapi.yaml)** — спецификация REST API по стандарту OpenAPI 3.0.3 (схемами ErrorResponse, ApiError, FieldIssue).
 
 
