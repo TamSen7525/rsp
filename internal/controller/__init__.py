@@ -5,6 +5,7 @@ from .auth_controller import router as auth_router
 from .error_handler import register_exception_handlers
 from .middleware import (
     RequestIdMiddleware,
+    AccessLogMiddleware,
     JwtAuthMiddleware,
     get_current_user,
     require_admin,
@@ -32,6 +33,7 @@ __all__ = [
     "auth_router",
     "register_exception_handlers",
     "RequestIdMiddleware",
+    "AccessLogMiddleware",
     "JwtAuthMiddleware",
     "get_current_user",
     "require_admin",

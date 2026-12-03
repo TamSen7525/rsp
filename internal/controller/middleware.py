@@ -6,6 +6,7 @@
 - Зависимости FastAPI для извлечения текущего пользователя и проверки роли admin (А6)
 """
 import uuid
+import time
 import logging
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -62,6 +63,36 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
             request_id_ctx.reset(token)
 
         response.headers["X-Request-ID"] = req_id
+        return response
+
+
+access_logger = logging.getLogger("selfstorage.access")
+
+
+class AccessLogMiddleware(BaseHTTPMiddleware):
+    """
+    HTTP Middleware для структурированного журналирования запросов (ЛР №10, Ф2).
+    Фиксирует для каждого запроса: requestId, method, path, status, latency_ms, userId.
+    Заголовок Authorization, JWT-токены и пароли в журнал НЕ записываются!
+    """
+    async def dispatch(self, request: Request, call_next) -> Response:
+        start_ns = time.perf_counter_ns()
+        response = await call_next(request)
+        latency_ms = round((time.perf_counter_ns() - start_ns) / 1_000_000, 2)
+
+        req_id = getattr(request.state, "request_id", None) or request_id_ctx.get()
+        current_user = getattr(request.state, "current_user", None)
+        user_id = current_user.user_id if current_user else "-"
+
+        access_logger.info(
+            "requestId=%s method=%s path=%s status=%d latency_ms=%.2f userId=%s",
+            req_id,
+            request.method,
+            request.url.path,
+            response.status_code,
+            latency_ms,
+            user_id,
+        )
         return response
 
 

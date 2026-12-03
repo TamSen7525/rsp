@@ -28,6 +28,7 @@ from internal.controller import (
     auth_router,
     register_exception_handlers,
     RequestIdMiddleware,
+    AccessLogMiddleware,
     JwtAuthMiddleware,
     setup_logging,
 )
@@ -137,10 +138,13 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # 1. Промежуточное ПО JWT-аутентификации (внутренний слой, выполняется после RequestIdMiddleware)
+    # 1. Промежуточное ПО JWT-аутентификации (внутренний слой)
     app.add_middleware(JwtAuthMiddleware)
 
-    # 2. Промежуточное ПО для трассировки запросов через X-Request-ID (внешний слой, выполняется первым)
+    # 2. Структурированное журналирование HTTP-запросов (средний слой, ЛР №10)
+    app.add_middleware(AccessLogMiddleware)
+
+    # 3. Промежуточное ПО для трассировки запросов через X-Request-ID (внешний слой)
     app.add_middleware(RequestIdMiddleware)
 
     # 3. Настройка CORS

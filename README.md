@@ -206,6 +206,32 @@ curl -i http://localhost:8080/api/v1/contracts \
 python3 -m pytest tests/test_services.py tests/test_api_endpoints.py tests/test_auth.py -v
 ```
 
+### 12. Лабораторная работа №10 (Итоговая): Наблюдаемость, сквозное тестирование и сборка
+
+#### Таблица переменных окружения (`.env.example`)
+| Переменная | Назначение | Значение по умолчанию |
+|---|---|---|
+| `HTTP_PORT` | Внешний порт HTTP-сервера | `8080` |
+| `DB_HOST`, `DB_PORT` | Хост и порт PostgreSQL | `localhost` / `5432` |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Учетные данные и имя БД | `app_user` / `change_me` / `app_db` |
+| `DB_MAX_CONNS` | Максимальный размер пула соединений | `10` |
+| `JWT_SECRET` | Секретный ключ подписи JWT (обязателен, не хранится в коде) | — |
+| `JWT_ALGORITHM` | Алгоритм подписи JWT | `HS256` |
+| `JWT_TTL` | Время жизни JWT в секундах | `3600` |
+
+#### Запуск с чистого листа через Docker Compose (П1–П4):
+```bash
+cp .env.example .env
+docker compose down -v && docker compose up --build -d
+curl -i http://localhost:8080/api/v1/health
+docker compose logs --tail=20 app
+```
+
+#### Запуск полного набора автотестов одной командой (П5):
+```bash
+python3 -m pytest tests/test_services.py tests/test_api_endpoints.py tests/test_auth.py tests/test_e2e_workflow.py -v
+```
+
 ---
 
 ## Документация лабораторных работ
@@ -219,6 +245,7 @@ python3 -m pytest tests/test_services.py tests/test_api_endpoints.py tests/test_
   * **ЛР7:** Сервисный слой (Service Layer), CRUD-операции, бизнес-правила аренды, инъекция Clock, DTO, централизованная обработка ошибок и приемочные тесты П1–П9, ответы на 8 контрольных вопросов.
   * **ЛР8:** Валидация входных данных (DTO, запрет неизвестных полей extra="forbid", связь полей), централизованная обработка ошибок, RequestIdMiddleware и RequestIdFilter (MDC), сокрытие 500 ошибок, приемочные проверки П1–П9, ответы на 8 контрольных вопросов.
   * **ЛР9:** Аутентификация и авторизация JWT (bcrypt, PyJWT, JwtAuthMiddleware, RBAC `user`/`admin`, проверка владения ресурсом, тесты безопасности), ответы на 7 контрольных вопросов.
+  * **ЛР10 (Итоговая):** Диагностический `/api/v1/health` (UP/DOWN), `AccessLogMiddleware`, сквозной E2E-тест, `docker-compose` healthchecks, ответы на 7 контрольных вопросов.
 * 📄 **[openapi.yaml](./openapi.yaml)** — спецификация REST API по стандарту OpenAPI 3.0.3 (схемами ErrorResponse, ApiError, FieldIssue).
 
 
